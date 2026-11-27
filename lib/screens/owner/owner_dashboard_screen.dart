@@ -7,6 +7,7 @@ import 'package:http/http.dart' as http;
 import 'dart:convert';
 
 import '../../data/app_state.dart';
+import '../../data/host_helper.dart';
 import '../../data/aspect_analyzer.dart';
 import '../../theme/app_colors.dart';
 
@@ -317,7 +318,7 @@ _cleanlinessRating = metrics['cleanliness']!;
                           : editItem?.imagePath != null &&
                         editItem!.imagePath!.isNotEmpty
                     ? Image.network(
-                        "http://127.0.0.1:5000/uploads/${editItem.imagePath}",
+                        "${getApiBaseUrl()}/uploads/${editItem.imagePath}",
                         fit: BoxFit.cover,
                         width: double.infinity,
                         height: double.infinity,
@@ -437,7 +438,7 @@ _cleanlinessRating = metrics['cleanliness']!;
                               var request = http.MultipartRequest(
                                 'POST',
                                 Uri.parse(
-                                  'http://127.0.0.1:5000/update_menu_image',
+                                  '${getApiBaseUrl()}/update_menu_image',
                                 ),
                               );
 
@@ -1197,7 +1198,7 @@ class _AISummaryCardState extends State<_AISummaryCard> {
       print('AI Summary Debug -> sending negativeKeywords=$negativeKeywordsFinal');
 
       // NOTE: update to your Flask host if different.
-      const flaskBaseUrl = 'http://127.0.0.1:5000';
+      final flaskBaseUrl = getApiBaseUrl();
       final uri = Uri.parse('$flaskBaseUrl/groq/summary');
 
 
@@ -1516,13 +1517,15 @@ class _AISummaryCardState extends State<_AISummaryCard> {
           color: AppColors.white,
           borderRadius: BorderRadius.circular(12)),
       child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
+        crossAxisAlignment: CrossAxisAlignment.center,
         children: [
           const Text('AI Summary',
+              textAlign: TextAlign.center,
               style: TextStyle(
                   fontWeight: FontWeight.bold, fontSize: 14)),
           const SizedBox(height: 2),
           const Text('Based on recent reviews',
+              textAlign: TextAlign.center,
               style:
                   TextStyle(color: AppColors.grey, fontSize: 11)),
           const SizedBox(height: 8),
@@ -1532,6 +1535,7 @@ class _AISummaryCardState extends State<_AISummaryCard> {
                 : (_groqSummary != null
                     ? _groqSummary!
                     : 'GROQ FAILED: $_error'),
+            textAlign: TextAlign.center,
             style: const TextStyle(fontSize: 13, color: AppColors.textDark),
           ),
 
@@ -1756,7 +1760,7 @@ class _MenuTab extends StatelessWidget {
                       child: item.imagePath != null &&
                               item.imagePath!.isNotEmpty
                           ? Image.network(
-                              "http://127.0.0.1:5000/uploads/${item.imagePath}",
+                              "${getApiBaseUrl()}/uploads/${item.imagePath}",
                               width: 70,
                               height: 70,
                               fit: BoxFit.cover,
@@ -2481,7 +2485,7 @@ class _AISuggestionsCardState extends State<_AISuggestionsCard> {
         'negativeKeywords': negKeywords,
       };
 
-      const flaskBaseUrl = 'http://127.0.0.1:5000';
+      final flaskBaseUrl = getApiBaseUrl();
       final uri = Uri.parse('$flaskBaseUrl/groq/suggestions');
 
       final resp = await http.post(

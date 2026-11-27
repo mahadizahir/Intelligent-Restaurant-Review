@@ -2,8 +2,8 @@ from flask import Flask, request, jsonify, send_from_directory
 from dotenv import load_dotenv
 import joblib
 import os
-
-load_dotenv("groq.env")
+BASE_DIR = os.path.dirname(os.path.abspath(__file__))
+load_dotenv(os.path.join(BASE_DIR, "groq.env"))
 
 GROQ_API_KEY = os.getenv("GROQ_API_KEY")
 import pymysql
@@ -26,9 +26,6 @@ UPLOAD_FOLDER = "uploads"
 
 if not os.path.exists(UPLOAD_FOLDER):
     os.makedirs(UPLOAD_FOLDER)
-
-BASE_DIR = os.path.dirname(os.path.abspath(__file__))
-
 
 @app.after_request
 def add_cors_headers(response):
@@ -560,6 +557,128 @@ def debug_menu(menu_id):
 
     return jsonify(result)    
     
+
+def _groq_completion(prompt, max_tokens=1024):
+    api_key = os.getenv("GROQ_API_KEY")
+    if not api_key:
+        raise RuntimeError("GROQ_API_KEY is missing. Set it in groq.env beside flask_api.py.")
+
+    from groq import Groq
+    client = Groq(api_key=api_key)
+    response = client.chat.completions.create(
+        model="openai/gpt-oss-20b",
+        messages=[{"role": "user", "content": prompt}],
+        temperature=0.4,
+        max_completion_tokens=max_tokens,
+        reasoning_effort="low",
+        include_reasoning=False,
+    )
+    content = response.choices[0].message.content or ""
+    if not content.strip():
+        raise RuntimeError("Groq returned an empty response.")
+    return content.strip()
+
+
+@app.route("/groq/summary", methods=["POST", "OPTIONS"])
+def groq_summary():
+    if request.method == "OPTIONS":
+        return ("", 204)
+
+    data = request.get_json(force=True) or {}
+    total = int(data.get("totalReviews", 0) or 0)
+    if total <= 0:
+        return jsonify({"summary": "No reviews available yet. Customer insights will appear once reviews are submitted."})
+
+    avg_rating = float(data.get("avgRating", 0) or 0)
+    positive_count = int(data.get("positiveCount", 0) or 0)
+    negative_count = int(data.get("negativeCount", 0) or 0)
+    positive_keywords = data.get("positiveKeywords", []) or []
+    negative_keywords = data.get("negativeKeywords", []) or []
+    if not isinstance(positive_keywords, list):
+        positive_keywords = [positive_keywords]
+    if not isinstance(negative_keywords, list):
+        negative_keywords = [negative_keywords]
+    positive_keywords = [str(word).strip() for word in positive_keywords if str(word).strip()]
+    negative_keywords = [str(word).strip() for word in negative_keywords if str(word).strip()]
+
+    prompt = f"""You are an AI restaurant review analyst. Use only the supplied statistics and keywords.
+Total reviews: {total}
+Average rating: {avg_rating}
+Positive reviews: {positive_count}
+Negative reviews: {negative_count}
+Positive keywords (strength evidence): {', '.join(positive_keywords) or 'none'}
+Negative keywords (complaint evidence): {', '.join(negative_keywords) or 'none'}
+
+Write exactly 3 concise sentences: overall sentiment; strengths supported only by positive keywords; then concerns supported only by negative keywords and one practical recommendation. Never describe a negative keyword as a strength. If a keyword occurs in both lists, treat it as mixed or a concern. Say most reviews only if positive reviews exceed half of all reviews. Do not invent details or link a keyword to food, service, or staff unless those terms are supplied. Return only the summary text."""
+    try:
+        return jsonify({"summary": _groq_completion(prompt), "model": "openai/gpt-oss-20b"})
+    except Exception as error:
+        return jsonify({"error": str(error), "summary": None}), 500
+
+
+@app.route("/groq/suggestions", methods=["POST", "OPTIONS"])
+def groq_suggestions():
+    if request.method == "OPTIONS":
+        return ("", 204)
+
+    data = request.get_json(force=True) or {}
+    total = int(data.get("totalReviews", 0) or 0)
+    if total <= 0:
+        return jsonify({"suggestions": {
+            "Strengths": ["No reviews yet. Suggestions will appear once customers submit reviews."],
+            "Areas to Improve": [],
+            "Recommended Actions": ["Encourage customers to leave reviews."],
+        }})
+
+    positive_keywords = data.get("positiveKeywords", []) or []
+    negative_keywords = data.get("negativeKeywords", []) or []
+    if not isinstance(positive_keywords, list):
+        positive_keywords = [positive_keywords]
+    if not isinstance(negative_keywords, list):
+        negative_keywords = [negative_keywords]
+    positive_keywords = [str(word).strip() for word in positive_keywords if str(word).strip()]
+    negative_keywords = [str(word).strip() for word in negative_keywords if str(word).strip()]
+    prompt = f"""You are a restaurant business analyst. Use only the supplied review statistics and keywords.
+Total reviews: {total}
+Average rating: {float(data.get('avgRating', 0) or 0)}
+Positive reviews: {int(data.get('positiveCount', 0) or 0)}
+Negative reviews: {int(data.get('negativeCount', 0) or 0)}
+Positive keywords (strengths only): {', '.join(positive_keywords) or 'none'}
+Negative keywords (concerns only): {', '.join(negative_keywords) or 'none'}
+
+Return exactly these three headings, each followed by 2 concise bullet points:
+Strengths
+Areas to Improve
+Recommended Actions
+Use positive keywords only for strengths and negative keywords only for concerns. Do not invent details. Make actions practical and supported by the data. Return plain text only."""
+    try:
+        raw = _groq_completion(prompt)
+        headings = {
+            "strengths": "Strengths",
+            "areas to improve": "Areas to Improve",
+            "recommended actions": "Recommended Actions",
+        }
+        sections = {title: [] for title in headings.values()}
+        current = None
+        for raw_line in raw.splitlines():
+            line = raw_line.strip()
+            heading = headings.get(line.rstrip(":").lower())
+            if heading:
+                current = heading
+            elif current and line:
+                item = line.lstrip("•*- \t0123456789.").strip()
+                if item:
+                    sections[current].append(item)
+        for title, fallback in (
+            ("Strengths", "Positive feedback appears in recent reviews."),
+            ("Areas to Improve", "Review recurring concerns as more feedback arrives."),
+            ("Recommended Actions", "Continue monitoring customer feedback."),
+        ):
+            if not sections[title]:
+                sections[title] = [fallback]
+        return jsonify({"suggestions": sections})
+    except Exception as error:
+        return jsonify({"error": str(error), "suggestions": None}), 500
 
 
 if __name__ == "__main__":
