@@ -4,12 +4,11 @@ import '../../data/app_state.dart';
 import '../../theme/app_colors.dart';
 import '../../widgets/app_logo_header.dart';
 import '../../widgets/custom_text_field.dart';
+import '../../widgets/review_ui.dart';
 import '../../widgets/role_toggle.dart';
 import 'register_screen.dart';
 import '../customer/customer_home_screen.dart';
 import '../owner/owner_dashboard_screen.dart';
-import 'dart:convert';
-import 'package:http/http.dart' as http;
 
 class LoginScreen extends StatefulWidget {
   const LoginScreen({super.key});
@@ -19,188 +18,159 @@ class LoginScreen extends StatefulWidget {
 }
 
 class _LoginScreenState extends State<LoginScreen> {
-  bool _isCustomer = true;
-
-  final _emailController = TextEditingController();
-  final _passwordController = TextEditingController();
+  final _form = GlobalKey<FormState>();
+  final _email = TextEditingController();
+  final _password = TextEditingController();
+  bool _customer = true;
+  bool _saving = false;
+  String? _error;
 
   @override
   void dispose() {
-    _emailController.dispose();
-    _passwordController.dispose();
+    _email.dispose();
+    _password.dispose();
     super.dispose();
   }
 
-  Future<void> _onSignIn() async {
-  try {
-    final response = await http.post(
-      Uri.parse('http://127.0.0.1:5000/login'),
-      headers: {
-        'Content-Type': 'application/json',
-      },
-      body: jsonEncode({
-        'email': _emailController.text.trim(),
-        'password': _passwordController.text.trim(),
-        'role': _isCustomer ? 'customer' : 'owner',
-      }),
+  Future<void> _submit() async {
+    if (_saving || !_form.currentState!.validate()) return;
+    FocusScope.of(context).unfocus();
+    setState(() {
+      _saving = true;
+      _error = null;
+    });
+    final state = context.read<AppState>();
+    final error = await state.login(
+      email: _email.text,
+      password: _password.text,
+      isOwner: !_customer,
     );
-
-    final data = jsonDecode(response.body);
-
-    print("LOGIN RESPONSE:");
-    print(data);
-
-    if (data['success'] == true) {
-
-  final state = context.read<AppState>();
-
-  state.setCurrentUser(
-  AppUser(
-    id: data['user_id'].toString(),
-    name: data['name'],
-    email: data['email'],
-    password: '',
-    isOwner: data['role'] == 'owner',
-    restaurantId: data['restaurant_id']?.toString(),
-    phone: data['phone'] ?? '',
-  ),
-);
-
-print("USER ID = ${state.currentUser?.id}");
-print("USER RESTAURANT ID = ${state.currentUser?.restaurantId}");
-
-  Navigator.pushReplacement(
-    context,
-    MaterialPageRoute(
-      builder: (_) => _isCustomer
-          ? const CustomerHomeScreen()
-          : const OwnerDashboardScreen(),
-    ),
-  );
-} else {
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text(data['message']),
-          backgroundColor: Colors.red,
-        ),
-      );
+    if (!mounted) return;
+    if (error != null) {
+      setState(() {
+        _saving = false;
+        _error = error;
+      });
+      return;
     }
-  } catch (e) {
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(
-        content: Text('Connection error: $e'),
-        backgroundColor: Colors.red,
-      ),
-    );
-  }
-}
-
-  void _goToRegister() {
-    Navigator.pushReplacement(
-        context, MaterialPageRoute(builder: (_) => const RegisterScreen()));
+    _open(state.isOwner
+        ? const OwnerDashboardScreen()
+        : const CustomerHomeScreen());
   }
 
-  void _browseAsGuest() {
-    Navigator.pushReplacement(
-        context, MaterialPageRoute(builder: (_) => const CustomerHomeScreen()));
-  }
+  void _open(Widget screen) => Navigator.pushAndRemoveUntil(
+      context, MaterialPageRoute(builder: (_) => screen), (_) => false);
 
   @override
-  Widget build(BuildContext context) {
-    return Scaffold(
-      backgroundColor: AppColors.white,
-      body: SafeArea(
-        child: SingleChildScrollView(
-          padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 32),
-          child: Column(
-            children: [
-              const SizedBox(height: 24),
-              const AppLogoHeader(),
-              const SizedBox(height: 28),
-
-              RoleToggle(
-                isCustomer: _isCustomer,
-                onToggle: (val) => setState(() {
-                  _isCustomer = val;
-                  _emailController.clear();
-                  _passwordController.clear();
-                }),
-              ),
-              const SizedBox(height: 24),
-
-              CustomTextField(
-                label: 'Email',
-                hintText: _isCustomer ? 'customer@example.com' : 'owner@restaurant.com',
-                controller: _emailController,
-                keyboardType: TextInputType.emailAddress,
-              ),
-              const SizedBox(height: 16),
-
-              CustomTextField(
-                label: 'Password',
-                hintText: '••••••••',
-                obscureText: true,
-                controller: _passwordController,
-              ),
-              const SizedBox(height: 24),
-
-              SizedBox(
-                width: double.infinity,
-                height: 52,
-                child: ElevatedButton(
-                  onPressed: _onSignIn,
-                  style: ElevatedButton.styleFrom(
-                    backgroundColor: AppColors.black,
-                    foregroundColor: AppColors.white,
-                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
-                    elevation: 0,
-                  ),
-                  child: Text(
-                    _isCustomer ? 'Sign In as Customer' : 'Sign In as Owner',
-                    style: const TextStyle(fontSize: 16, fontWeight: FontWeight.bold),
-                  ),
-                ),
-              ),
-              const SizedBox(height: 20),
-
-              GestureDetector(
-                onTap: _goToRegister,
-                child: const Text(
-                  "Don't have an account? Register",
-                  style: TextStyle(fontWeight: FontWeight.bold, fontSize: 14, color: AppColors.textDark),
-                ),
-              ),
-
-              if (_isCustomer) ...[
-                const SizedBox(height: 20),
-                const Row(children: [
-                  Expanded(child: Divider()),
-                  Padding(
-                    padding: EdgeInsets.symmetric(horizontal: 12),
-                    child: Text('OR', style: TextStyle(color: AppColors.grey, fontSize: 13)),
-                  ),
-                  Expanded(child: Divider()),
-                ]),
-                const SizedBox(height: 16),
-                SizedBox(
-                  width: double.infinity,
-                  height: 52,
-                  child: OutlinedButton(
-                    onPressed: _browseAsGuest,
-                    style: OutlinedButton.styleFrom(
-                      side: const BorderSide(color: AppColors.lightGrey),
-                      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+  Widget build(BuildContext context) => PopScope(
+        canPop: !_saving,
+        child: Scaffold(
+          body: SafeArea(
+            child: PageWidth(
+              width: 480,
+              child: ListView(
+                padding: const EdgeInsets.fromLTRB(20, 24, 20, 32),
+                keyboardDismissBehavior:
+                    ScrollViewKeyboardDismissBehavior.onDrag,
+                children: [
+                  const AppLogoHeader(title: 'Welcome back'),
+                  const SizedBox(height: 16),
+                  Card(
+                    child: Padding(
+                      padding: const EdgeInsets.all(18),
+                      child: AutofillGroup(
+                        child: Form(
+                          key: _form,
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.stretch,
+                            children: [
+                              RoleToggle(
+                                  isCustomer: _customer,
+                                  onToggle: _saving
+                                      ? null
+                                      : (v) => setState(() {
+                                            _customer = v;
+                                            _error = null;
+                                          })),
+                              const SizedBox(height: 20),
+                              IgnorePointer(
+                                ignoring: _saving,
+                                child: Column(
+                                  crossAxisAlignment:
+                                      CrossAxisAlignment.stretch,
+                                  children: [
+                                    CustomTextField(
+                                        label: 'Email',
+                                        controller: _email,
+                                        keyboardType:
+                                            TextInputType.emailAddress,
+                                        autofillHints: const [
+                                          AutofillHints.email
+                                        ],
+                                        validator: (value) =>
+                                            !RegExp(r'^[^@\s]+@[^@\s]+$')
+                                                    .hasMatch(value!.trim())
+                                                ? 'Enter a valid email.'
+                                                : null),
+                                    const SizedBox(height: 12),
+                                    CustomTextField(
+                                        label: 'Password',
+                                        controller: _password,
+                                        password: true,
+                                        autofillHints: const [
+                                          AutofillHints.password
+                                        ],
+                                        validator: (value) => value!.isEmpty
+                                            ? 'Enter your password.'
+                                            : null,
+                                        onSubmitted: _submit),
+                                  ],
+                                ),
+                              ),
+                              if (_error != null) ...[
+                                const SizedBox(height: 12),
+                                Semantics(
+                                    liveRegion: true,
+                                    child: Text(_error!,
+                                        style: const TextStyle(
+                                            color: AppColors.negative))),
+                              ],
+                              const SizedBox(height: 18),
+                              FilledButton(
+                                onPressed: _saving ? null : _submit,
+                                child: _saving
+                                    ? const SizedBox.square(
+                                        dimension: 18,
+                                        child: CircularProgressIndicator(
+                                            strokeWidth: 2,
+                                            semanticsLabel:
+                                                'Submitting account details'))
+                                    : const Text('Sign in'),
+                              ),
+                              const SizedBox(height: 8),
+                              TextButton(
+                                  onPressed: _saving
+                                      ? null
+                                      : () => _open(const RegisterScreen()),
+                                  child: const Text('Create an account',
+                                      textAlign: TextAlign.center)),
+                              if (_customer)
+                                OutlinedButton(
+                                    onPressed: _saving
+                                        ? null
+                                        : () =>
+                                            _open(const CustomerHomeScreen()),
+                                    child: const Text('Browse as guest')),
+                            ],
+                          ),
+                        ),
+                      ),
                     ),
-                    child: const Text('Browse as Guest',
-                        style: TextStyle(fontWeight: FontWeight.bold, color: AppColors.textDark, fontSize: 15)),
                   ),
-                ),
-              ],
-              const SizedBox(height: 24),
-            ],
+                ],
+              ),
+            ),
           ),
         ),
-      ),
-    );
-  }
+      );
 }

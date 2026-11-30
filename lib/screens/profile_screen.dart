@@ -4,6 +4,8 @@ import 'package:provider/provider.dart';
 import '../../data/app_state.dart';
 import '../../theme/app_colors.dart';
 import '../../widgets/image_helper.dart';
+import '../../widgets/review_ui.dart';
+import 'auth/register_screen.dart';
 
 class ProfileScreen extends StatefulWidget {
   const ProfileScreen({super.key});
@@ -14,6 +16,7 @@ class ProfileScreen extends StatefulWidget {
 
 class _ProfileScreenState extends State<ProfileScreen> {
   late TextEditingController _nameCtrl;
+  late TextEditingController _emailCtrl;
   late TextEditingController _phoneCtrl;
   late TextEditingController _addressCtrl;
   Uint8List? _avatarBytes;
@@ -24,17 +27,18 @@ class _ProfileScreenState extends State<ProfileScreen> {
     super.initState();
     final user = context.read<AppState>().currentUser;
     _nameCtrl = TextEditingController(text: user?.name ?? '');
+    _emailCtrl = TextEditingController(text: user?.email ?? '');
     _phoneCtrl = TextEditingController(text: user?.phone ?? '');
     // For owners, pre-fill address from their restaurant
     final restaurant = context.read<AppState>().ownerRestaurant;
-    _addressCtrl =
-        TextEditingController(text: restaurant?.address ?? '');
+    _addressCtrl = TextEditingController(text: restaurant?.address ?? '');
     _avatarBytes = user?.avatarBytes;
   }
 
   @override
   void dispose() {
     _nameCtrl.dispose();
+    _emailCtrl.dispose();
     _phoneCtrl.dispose();
     _addressCtrl.dispose();
     super.dispose();
@@ -42,7 +46,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
 
   Future<void> _pickAvatar() async {
     final bytes = await ImageHelper.showPickerSheet(context);
-    if (bytes != null) setState(() => _avatarBytes = bytes);
+    if (mounted && bytes != null) setState(() => _avatarBytes = bytes);
   }
 
   void _saveProfile() {
@@ -83,208 +87,181 @@ class _ProfileScreenState extends State<ProfileScreen> {
     final restaurant = state.ownerRestaurant;
 
     return Scaffold(
-      backgroundColor: AppColors.backgroundGrey,
-      body: Column(
-        children: [
-          // ── Header ─────────────────────────────────────────────────────
-          Container(
-            color: AppColors.headerBlue,
-            padding: EdgeInsets.only(
-              top: MediaQuery.of(context).padding.top + 12,
-              left: 16,
-              right: 16,
-              bottom: 16,
+      appBar: AppBar(
+        title: const Text('Account settings'),
+        actions: [
+          if (user != null)
+            TextButton(
+              onPressed: () {
+                if (_editing) {
+                  _saveProfile();
+                } else {
+                  setState(() => _editing = true);
+                }
+              },
+              child: Text(_editing ? 'Save' : 'Edit'),
             ),
-            child: Row(
+        ],
+      ),
+      body: SafeArea(
+        child: PageWidth(
+          width: 640,
+          child: SingleChildScrollView(
+            keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
+            padding: const EdgeInsets.all(20),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-                IconButton(
-                  icon: const Icon(Icons.arrow_back, color: AppColors.white),
-                  onPressed: () => Navigator.pop(context),
-                ),
-                const Expanded(
-                  child: Text(
-                    'MY PROFILE',
-                    style: TextStyle(
-                      color: AppColors.white,
-                      fontWeight: FontWeight.bold,
-                      fontSize: 18,
-                    ),
-                  ),
-                ),
-                TextButton(
-                  onPressed: () {
-                    if (_editing) {
-                      _saveProfile();
-                    } else {
-                      setState(() => _editing = true);
-                    }
-                  },
-                  child: Text(
-                    _editing ? 'SAVE' : 'EDIT',
-                    style: const TextStyle(
-                      color: AppColors.white,
-                      fontWeight: FontWeight.bold,
-                      fontSize: 14,
-                    ),
-                  ),
-                ),
-              ],
-            ),
-          ),
-
-          Expanded(
-            child: SingleChildScrollView(
-              padding: const EdgeInsets.all(20),
-              child: Column(
-                children: [
-                  // ── Avatar ────────────────────────────────────────────
-                  const SizedBox(height: 12),
-                  Stack(
-                    alignment: Alignment.bottomRight,
-                    children: [
-                      Container(
-                        width: 100,
-                        height: 100,
-                        decoration: BoxDecoration(
-                          shape: BoxShape.circle,
-                          color: AppColors.lightGrey,
-                          border: Border.all(
-                              color: AppColors.headerBlue, width: 3),
-                        ),
-                        clipBehavior: Clip.hardEdge,
-                        child: _avatarBytes != null
-                            ? Image.memory(_avatarBytes!,
-                                fit: BoxFit.cover)
-                            : const Icon(Icons.person,
-                                size: 54, color: AppColors.grey),
+                const SizedBox(height: 12),
+                Center(
+                    child: Stack(
+                  alignment: Alignment.bottomRight,
+                  children: [
+                    Container(
+                      width: 100,
+                      height: 100,
+                      decoration: BoxDecoration(
+                        shape: BoxShape.circle,
+                        color: AppColors.lightGrey,
+                        border:
+                            Border.all(color: AppColors.headerBlue, width: 3),
                       ),
-                      if (_editing)
-                        GestureDetector(
-                          onTap: _pickAvatar,
-                          child: Container(
-                            width: 32,
-                            height: 32,
-                            decoration: const BoxDecoration(
-                              color: AppColors.primary,
-                              shape: BoxShape.circle,
-                            ),
-                            child: const Icon(Icons.camera_alt,
-                                color: AppColors.white, size: 16),
-                          ),
-                        ),
+                      clipBehavior: Clip.hardEdge,
+                      child: _avatarBytes != null
+                          ? Image.memory(_avatarBytes!, fit: BoxFit.cover)
+                          : const Icon(Icons.person,
+                              size: 54, color: AppColors.grey),
+                    ),
+                    if (_editing)
+                      IconButton.filled(
+                        tooltip: 'Change profile photo',
+                        onPressed: _pickAvatar,
+                        icon: const Icon(Icons.camera_alt_outlined),
+                      ),
+                  ],
+                )),
+                const SizedBox(height: 12),
+
+                // Role badge
+                Container(
+                  padding:
+                      const EdgeInsets.symmetric(horizontal: 14, vertical: 4),
+                  decoration: BoxDecoration(
+                    color: isOwner
+                        ? AppColors.primary.withValues(alpha: 0.15)
+                        : AppColors.headerBlue.withValues(alpha: 0.15),
+                    borderRadius: BorderRadius.circular(20),
+                  ),
+                  child: Text(
+                    isOwner ? 'Restaurant owner' : 'Customer',
+                    style: TextStyle(
+                      fontWeight: FontWeight.bold,
+                      fontSize: 13,
+                      color: isOwner ? AppColors.primary : AppColors.headerBlue,
+                    ),
+                  ),
+                ),
+                const SizedBox(height: 24),
+
+                // ── Info card ─────────────────────────────────────────
+                _Card(
+                  title: 'Personal Information',
+                  child: Column(
+                    children: [
+                      _Field(
+                        icon: Icons.person_outline,
+                        label:
+                            isOwner ? 'Restaurant / Owner Name' : 'Full Name',
+                        controller: _nameCtrl,
+                        enabled: _editing,
+                      ),
+                      const SizedBox(height: 14),
+                      _Field(
+                        icon: Icons.email_outlined,
+                        label: 'Email',
+                        controller: _emailCtrl,
+                        enabled: false, // email not editable
+                      ),
+                      const SizedBox(height: 14),
+                      _Field(
+                        icon: Icons.phone_outlined,
+                        label: 'Phone Number',
+                        controller: _phoneCtrl,
+                        enabled: _editing,
+                        keyboardType: TextInputType.phone,
+                      ),
                     ],
                   ),
-                  const SizedBox(height: 12),
+                ),
 
-                  // Role badge
-                  Container(
-                    padding: const EdgeInsets.symmetric(
-                        horizontal: 14, vertical: 4),
-                    decoration: BoxDecoration(
-                      color: isOwner
-                          ? AppColors.primary.withOpacity(0.15)
-                          : AppColors.headerBlue.withOpacity(0.15),
-                      borderRadius: BorderRadius.circular(20),
-                    ),
-                    child: Text(
-                      isOwner ? '🏪 Restaurant Owner' : '👤 Customer',
-                      style: TextStyle(
-                        fontWeight: FontWeight.bold,
-                        fontSize: 13,
-                        color: isOwner
-                            ? AppColors.primary
-                            : AppColors.headerBlue,
-                      ),
-                    ),
-                  ),
-                  const SizedBox(height: 24),
-
-                  // ── Info card ─────────────────────────────────────────
+                // ── Owner-only: restaurant info ────────────────────────
+                if (isOwner && restaurant != null) ...[
+                  const SizedBox(height: 16),
                   _Card(
-                    title: 'Personal Information',
+                    title: 'Restaurant Information',
                     child: Column(
                       children: [
-                        _Field(
-                          icon: Icons.person_outline,
-                          label: isOwner
-                              ? 'Restaurant / Owner Name'
-                              : 'Full Name',
-                          controller: _nameCtrl,
-                          enabled: _editing,
+                        _InfoRow(
+                          icon: Icons.storefront_outlined,
+                          label: 'Restaurant Name',
+                          value: restaurant.name,
                         ),
                         const SizedBox(height: 14),
                         _Field(
+                          icon: Icons.location_on_outlined,
+                          label: 'Address',
+                          controller: _addressCtrl,
+                          enabled: _editing,
+                          maxLines: 2,
+                        ),
+                        const SizedBox(height: 14),
+                        _InfoRow(
                           icon: Icons.email_outlined,
-                          label: 'Email',
-                          controller: TextEditingController(
-                              text: user?.email ?? ''),
-                          enabled: false, // email not editable
-                        ),
-                        const SizedBox(height: 14),
-                        _Field(
-                          icon: Icons.phone_outlined,
-                          label: 'Phone Number',
-                          controller: _phoneCtrl,
-                          enabled: _editing,
-                          keyboardType: TextInputType.phone,
+                          label: 'Business Email',
+                          value: restaurant.email,
                         ),
                       ],
                     ),
                   ),
-
-                  // ── Owner-only: restaurant info ────────────────────────
-                  if (isOwner && restaurant != null) ...[
-                    const SizedBox(height: 16),
-                    _Card(
-                      title: 'Restaurant Information',
-                      child: Column(
-                        children: [
-                          _InfoRow(
-                            icon: Icons.storefront_outlined,
-                            label: 'Restaurant Name',
-                            value: restaurant.name,
-                          ),
-                          const SizedBox(height: 14),
-                          _Field(
-                            icon: Icons.location_on_outlined,
-                            label: 'Address',
-                            controller: _addressCtrl,
-                            enabled: _editing,
-                            maxLines: 2,
-                          ),
-                          const SizedBox(height: 14),
-                          _InfoRow(
-                            icon: Icons.email_outlined,
-                            label: 'Business Email',
-                            value: restaurant.email,
-                          ),
-                        ],
-                      ),
-                    ),
-                  ],
-
-                  const SizedBox(height: 16),
-
-                  // ── Stats card ────────────────────────────────────────
-                  _Card(
-                    title: isOwner ? 'Restaurant Stats' : 'Activity',
-                    child: isOwner
-                        ? _OwnerStats(restaurantId: restaurant?.id ?? '')
-                        : _CustomerStats(),
-                  ),
-
-                  const SizedBox(height: 32),
                 ],
-              ),
+
+                const SizedBox(height: 16),
+
+                // ── Stats card ────────────────────────────────────────
+                _Card(
+                  title: isOwner ? 'Restaurant Stats' : 'Activity',
+                  child: isOwner
+                      ? _OwnerStats(restaurantId: restaurant?.id ?? '')
+                      : _CustomerStats(),
+                ),
+
+                const SizedBox(height: 16),
+                if (user != null)
+                  OutlinedButton.icon(
+                    icon: const Icon(Icons.logout),
+                    label: const Text('Sign out'),
+                    onPressed: () async {
+                      if (!await confirmSignOut(context) || !context.mounted) {
+                        return;
+                      }
+                      context.read<AppState>().logout();
+                      Navigator.pushAndRemoveUntil(
+                          context,
+                          MaterialPageRoute(
+                              builder: (_) => const RegisterScreen()),
+                          (_) => false);
+                    },
+                  ),
+                const SizedBox(height: 24),
+              ],
             ),
           ),
-        ],
+        ),
       ),
     );
   }
 }
 
-// ── Reusable card ─────────────────────────────────────────────────────────────
 class _Card extends StatelessWidget {
   final String title;
   final Widget child;
@@ -300,7 +277,7 @@ class _Card extends StatelessWidget {
         borderRadius: BorderRadius.circular(14),
         boxShadow: [
           BoxShadow(
-            color: Colors.black.withOpacity(0.05),
+            color: Colors.black.withValues(alpha: 0.05),
             blurRadius: 8,
             offset: const Offset(0, 2),
           ),
@@ -347,8 +324,7 @@ class _Field extends StatelessWidget {
       children: [
         Padding(
           padding: const EdgeInsets.only(top: 12),
-          child:
-              Icon(icon, size: 18, color: AppColors.grey),
+          child: Icon(icon, size: 18, color: AppColors.grey),
         ),
         const SizedBox(width: 12),
         Expanded(
@@ -357,26 +333,21 @@ class _Field extends StatelessWidget {
             enabled: enabled,
             keyboardType: keyboardType,
             maxLines: maxLines,
-            style: const TextStyle(
-                fontSize: 14, color: AppColors.textDark),
+            style: const TextStyle(fontSize: 14, color: AppColors.textDark),
             decoration: InputDecoration(
               labelText: label,
-              labelStyle:
-                  const TextStyle(fontSize: 12, color: AppColors.grey),
+              labelStyle: const TextStyle(fontSize: 12, color: AppColors.grey),
               filled: true,
-              fillColor: enabled
-                  ? AppColors.lightGrey
-                  : Colors.transparent,
+              fillColor: enabled ? AppColors.lightGrey : Colors.transparent,
               border: enabled
                   ? OutlineInputBorder(
                       borderRadius: BorderRadius.circular(8),
                       borderSide: BorderSide.none,
                     )
                   : const UnderlineInputBorder(
-                      borderSide:
-                          BorderSide(color: AppColors.lightGrey)),
-              contentPadding: const EdgeInsets.symmetric(
-                  horizontal: 12, vertical: 10),
+                      borderSide: BorderSide(color: AppColors.lightGrey)),
+              contentPadding:
+                  const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
             ),
           ),
         ),
@@ -408,12 +379,11 @@ class _InfoRow extends StatelessWidget {
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               Text(label,
-                  style: const TextStyle(
-                      fontSize: 11, color: AppColors.grey)),
+                  style: const TextStyle(fontSize: 11, color: AppColors.grey)),
               const SizedBox(height: 2),
               Text(value,
-                  style: const TextStyle(
-                      fontSize: 14, color: AppColors.textDark)),
+                  style:
+                      const TextStyle(fontSize: 14, color: AppColors.textDark)),
             ],
           ),
         ),
@@ -433,8 +403,9 @@ class _OwnerStats extends StatelessWidget {
     final reviews = state.reviewsFor(restaurantId);
     final menuItems = state.menuItemsFor(restaurantId);
     final avg = state.averageRatingFor(restaurantId);
-    final pos =
-      reviews.where((r) => r.sentiment.trim().toUpperCase() == 'POSITIVE').length;
+    final pos = reviews
+        .where((r) => r.sentiment.trim().toUpperCase() == 'POSITIVE')
+        .length;
 
     return Row(
       children: [
@@ -468,12 +439,14 @@ class _CustomerStats extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final state = context.watch<AppState>();
-    final name = state.currentUser?.name ?? '';
+    final userId = state.currentUser?.id;
     // Count reviews by this customer across all restaurants
     int myReviews = 0;
     for (final r in state.restaurants) {
-      myReviews +=
-          state.reviewsFor(r.id).where((rv) => rv.customerName == name).length;
+      myReviews += state
+          .reviewsFor(r.id)
+          .where((rv) => userId != null && rv.userId == userId)
+          .length;
     }
     return Row(
       children: [
@@ -512,12 +485,9 @@ class _StatTile extends StatelessWidget {
           const SizedBox(height: 4),
           Text(value,
               style: TextStyle(
-                  fontWeight: FontWeight.bold,
-                  fontSize: 16,
-                  color: color)),
+                  fontWeight: FontWeight.bold, fontSize: 16, color: color)),
           Text(label,
-              style: const TextStyle(
-                  fontSize: 10, color: AppColors.grey),
+              style: const TextStyle(fontSize: 10, color: AppColors.grey),
               textAlign: TextAlign.center),
         ],
       ),

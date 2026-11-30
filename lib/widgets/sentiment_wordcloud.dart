@@ -20,80 +20,32 @@ class SentimentWordCloud extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Container(
-      padding: const EdgeInsets.all(14),
-      decoration: BoxDecoration(
-        color: AppColors.white,
-        borderRadius: BorderRadius.circular(18),
-        border: Border.all(color: AppColors.lightGrey, width: 1.2),
-        boxShadow: const [
-          BoxShadow(
-            color: Color(0x0F000000),
-            blurRadius: 12,
-            offset: Offset(0, 4),
-          ),
-        ],
-      ),
-      child: Column(
+    final positive = _WordCloudColumn(
+      title: 'Positive reviews',
+      color: AppColors.positive,
+      words: positiveWords,
+    );
+    final negative = _WordCloudColumn(
+      title: 'Negative reviews',
+      color: AppColors.negative,
+      words: negativeWords,
+    );
+    return LayoutBuilder(builder: (context, constraints) {
+      if (constraints.maxWidth < 480) {
+        return Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [positive, const SizedBox(height: 12), negative],
+        );
+      }
+      return Row(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Row(
-            children: [
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: const [
-                    Text(
-                      'AI-classified sentiment keywords',
-                      style: TextStyle(
-                        color: AppColors.textDark,
-                        fontSize: 14,
-                        fontWeight: FontWeight.w800,
-                      ),
-                    ),
-                    SizedBox(height: 4),
-                    Text(
-                      'Larger words reflect higher mention frequency in AI-classified reviews.',
-                      style: TextStyle(
-                        color: AppColors.textMuted,
-                        fontSize: 11.5,
-                        height: 1.3,
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-
-            ],
-          ),
-          const SizedBox(height: 12),
-          Row(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Expanded(
-                child: _WordCloudColumn(
-                  title: 'Positive reviews',
-                  subtitle: 'Green tones for strong customer praise',
-                  color: const Color(0xFF1FAF63),
-                  words: positiveWords,
-                  emptyLabel: 'Awaiting positive feedback',
-                ),
-              ),
-              const SizedBox(width: 12),
-              Expanded(
-                child: _WordCloudColumn(
-                  title: 'Negative reviews',
-                  subtitle: 'Red tones for customer concerns',
-                  color: const Color(0xFFE24D4D),
-                  words: negativeWords,
-                  emptyLabel: 'Awaiting concerns review',
-                ),
-              ),
-            ],
-          ),
+          Expanded(child: positive),
+          const SizedBox(width: 12),
+          Expanded(child: negative),
         ],
-      ),
-    );
+      );
+    });
   }
 }
 
@@ -109,17 +61,13 @@ class WeightedWord {
 
 class _WordCloudColumn extends StatelessWidget {
   final String title;
-  final String subtitle;
   final Color color;
   final List<WeightedWord> words;
-  final String emptyLabel;
 
   const _WordCloudColumn({
     required this.title,
-    required this.subtitle,
     required this.color,
     required this.words,
-    required this.emptyLabel,
   });
 
   @override
@@ -130,8 +78,6 @@ class _WordCloudColumn extends StatelessWidget {
     final maxW = displayWords.isEmpty
         ? 1.0
         : displayWords.map((e) => e.weight).reduce((a, b) => a > b ? a : b);
-
-
 
     return Container(
       padding: const EdgeInsets.all(12),
@@ -168,15 +114,6 @@ class _WordCloudColumn extends StatelessWidget {
                         color: color,
                       ),
                     ),
-                    const SizedBox(height: 2),
-                    Text(
-                      subtitle,
-                      style: const TextStyle(
-                        fontSize: 10.5,
-                        color: AppColors.textMuted,
-                        height: 1.3,
-                      ),
-                    ),
                   ],
                 ),
               ),
@@ -185,16 +122,19 @@ class _WordCloudColumn extends StatelessWidget {
           const SizedBox(height: 10),
 
           // Height is fixed so we can place words within bounds.
-          SizedBox(
-            height: 190,
-            child: _ScatteredWordCloud(
-              words: displayWords,
-              color: color,
-              maxWeight: maxW,
-              // Seed per-sentiment so columns are stable.
-              seed: color.value,
+          if (displayWords.isEmpty)
+            const Text('No keywords extracted yet.')
+          else
+            SizedBox(
+              height: 190,
+              child: _ScatteredWordCloud(
+                words: displayWords,
+                color: color,
+                maxWeight: maxW,
+                // Seed per-sentiment so columns are stable.
+                seed: color.toARGB32(),
+              ),
             ),
-          ),
         ],
       ),
     );
@@ -294,13 +234,12 @@ List<_WordPlacement> _computePlacements({
   required FontWeight maxFontWeight,
 }) {
   // Sort descending weight so the bigger terms get placed first.
-  final sorted = words.toList()
-    ..sort((a, b) => b.weight.compareTo(a.weight));
+  final sorted = words.toList()..sort((a, b) => b.weight.compareTo(a.weight));
 
   final rand = math.Random(seed);
 
   // Gentle padding to avoid clipping at edges.
-  final padding = 6.0;
+  const padding = 6.0;
   final usableWidth = (width - padding * 2).clamp(1, double.infinity);
   final usableHeight = (height - padding * 2).clamp(1, double.infinity);
   final center = Offset(padding + usableWidth / 2, padding + usableHeight / 2);
@@ -346,10 +285,11 @@ List<_WordPlacement> _computePlacements({
     Rect? bestRect;
     Offset? bestOffset;
 
-    final attempts = 260;
+    const attempts = 260;
     for (int a = 0; a < attempts; a++) {
       final angle = (rand.nextDouble() * 2 * math.pi) + (i * 0.18);
-      final radius = (baseRadius + (a / attempts) * maxRadius) * (0.65 + rand.nextDouble() * 0.7);
+      final radius = (baseRadius + (a / attempts) * maxRadius) *
+          (0.65 + rand.nextDouble() * 0.7);
 
       final dx = center.dx + radius * math.cos(angle);
       final dy = center.dy + radius * math.sin(angle);
@@ -378,8 +318,10 @@ List<_WordPlacement> _computePlacements({
     // If we couldn’t find non-overlapping position, fall back by allowing overlap
     // but still keep it in bounds.
     if (bestRect == null || bestOffset == null) {
-      final left = (padding + rand.nextDouble() * (usableWidth - textW)).clamp(padding, width - textW - padding);
-      final top = (padding + rand.nextDouble() * (usableHeight - textH)).clamp(padding, height - textH - padding);
+      final left = (padding + rand.nextDouble() * (usableWidth - textW))
+          .clamp(padding, width - textW - padding);
+      final top = (padding + rand.nextDouble() * (usableHeight - textH))
+          .clamp(padding, height - textH - padding);
       bestRect = Rect.fromLTWH(left, top, textW, textH);
       bestOffset = Offset(left, top);
     }
@@ -399,4 +341,3 @@ List<_WordPlacement> _computePlacements({
 
   return placed;
 }
-
