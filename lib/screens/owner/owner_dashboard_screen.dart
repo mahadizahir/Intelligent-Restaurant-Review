@@ -1,6 +1,5 @@
+import 'dart:ui' show ImageFilter;
 import 'dart:typed_data';
-import 'dart:math' as math;
-import 'dart:ui' as ui;
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import 'package:http/http.dart' as http;
@@ -15,9 +14,8 @@ import '../../screens/auth/register_screen.dart';
 import '../../screens/profile_screen.dart';
 import '../../widgets/image_helper.dart';
 import '../../widgets/sentiment_wordcloud.dart';
-import '../../widgets/premium_analytics_placeholders.dart';
-import '../../data/app_state.dart';
-
+import '../../widgets/review_ui.dart';
+import '../../widgets/review_analytics.dart';
 
 const _sentimentStopWords = {
   // English common stopwords + explicit low-information terms.
@@ -35,36 +33,6 @@ const _sentimentStopWords = {
   // Domain too-generic terms (requested)
   'tempat', 'restaurant',
 };
-
-const List<WeightedWord> _fallbackPositiveKeywords = [
-  WeightedWord(word: 'sedap', weight: 1.00),
-  WeightedWord(word: 'fresh', weight: 0.96),
-  WeightedWord(word: 'friendly', weight: 0.92),
-  WeightedWord(word: 'clean', weight: 0.90),
-  WeightedWord(word: 'delicious', weight: 0.88),
-  WeightedWord(word: 'excellent', weight: 0.86),
-  WeightedWord(word: 'tasty', weight: 0.82),
-  WeightedWord(word: 'pleasant', weight: 0.78),
-  WeightedWord(word: 'spacious', weight: 0.75),
-  WeightedWord(word: 'fast', weight: 0.71),
-  WeightedWord(word: 'hot', weight: 0.68),
-  WeightedWord(word: 'value', weight: 0.64),
-];
-
-const List<WeightedWord> _fallbackNegativeKeywords = [
-  WeightedWord(word: 'slow', weight: 1.00),
-  WeightedWord(word: 'dirty', weight: 0.96),
-  WeightedWord(word: 'basi', weight: 0.92),
-  WeightedWord(word: 'expensive', weight: 0.90),
-  WeightedWord(word: 'rude', weight: 0.88),
-  WeightedWord(word: 'terrible', weight: 0.86),
-  WeightedWord(word: 'cold', weight: 0.82),
-  WeightedWord(word: 'crowded', weight: 0.78),
-  WeightedWord(word: 'smelly', weight: 0.75),
-  WeightedWord(word: 'noisy', weight: 0.71),
-  WeightedWord(word: 'late', weight: 0.68),
-  WeightedWord(word: 'wait', weight: 0.64),
-];
 
 Widget _starGlyph(bool filled, {double size = 18, Color? color}) {
   return Text(
@@ -88,10 +56,12 @@ List<WeightedWord> _buildWordCloud(
   final tokenRegex = RegExp(r"[a-zA-Z]+");
 
   final Map<String, int> freq = {};
-  var totalTokens = 0;
 
   for (final review in reviews) {
-    if (review.sentiment.trim().toLowerCase() != sentiment.trim().toLowerCase()) continue;
+    if (review.sentiment.trim().toLowerCase() !=
+        sentiment.trim().toLowerCase()) {
+      continue;
+    }
 
     final text = review.text.toLowerCase();
     final tokens = tokenRegex
@@ -107,15 +77,10 @@ List<WeightedWord> _buildWordCloud(
     final uniqueTokens = tokens.toSet();
     for (final w in uniqueTokens) {
       freq[w] = (freq[w] ?? 0) + 1;
-      totalTokens++;
     }
   }
 
-  if (freq.isEmpty) {
-    return sentiment.toUpperCase() == 'POSITIVE'
-        ? _fallbackPositiveKeywords.take(limit).toList()
-        : _fallbackNegativeKeywords.take(limit).toList();
-  }
+  if (freq.isEmpty) return [];
 
   final sorted = freq.entries.toList()
     ..sort((a, b) => b.value.compareTo(a.value));
@@ -128,7 +93,6 @@ List<WeightedWord> _buildWordCloud(
     return WeightedWord(word: e.key, weight: normalized);
   }).toList();
 }
-import 'package:http/http.dart' as http;
 
 class OwnerDashboardScreen extends StatefulWidget {
   const OwnerDashboardScreen({super.key});
@@ -138,76 +102,20 @@ class OwnerDashboardScreen extends StatefulWidget {
 }
 
 class _OwnerDashboardScreenState extends State<OwnerDashboardScreen> {
-  
-List<Review> _reviews = [];
-double _avgRating = 0.0;
-
-double _foodRating = 0.0;
-double _serviceRating = 0.0;
-double _priceRating = 0.0;
-double _cleanlinessRating = 0.0;
-
- @override
-void initState() {
-  super.initState();
-
-  print("OWNER DASHBOARD OPENED");
-
-  WidgetsBinding.instance.addPostFrameCallback((_) async {
-
-    print("CALLING LOAD RESTAURANTS");
-
-    final state = context.read<AppState>();
-
-await state.loadRestaurants();
-
-await state.loadMenuItems();
-
-final restaurant = state.ownerRestaurant;
-
-if (restaurant != null) {
-
-  _reviews =
-      await state.loadReviews(restaurant.id);
-
-  _avgRating =
-      await state.loadAverageRating(restaurant.id);
-
-      final metrics =
-    await state.loadRestaurantMetrics(
-      restaurant.id,
-    );
-
-_foodRating = metrics['food']!;
-_serviceRating = metrics['service']!;
-_priceRating = metrics['price']!;
-_cleanlinessRating = metrics['cleanliness']!;
-
-  setState(() {});
-}
-
-    print(
-      "OWNER PAGE RESTAURANTS = ${context.read<AppState>().restaurants.length}"
-    );
-  });
-}
   bool _isPremium = false;
   int _selectedTab = 0;
-  final List<String> _tabs = [
-    'Recent Reviews',
-    'Menu Management',
-    'Analytics'
-  ];
-
-  void _logout() {
+  Future<void> _logout() async {
+    if (!await confirmSignOut(context) || !mounted) return;
     context.read<AppState>().logout();
-    Navigator.pushReplacement(
-        context, MaterialPageRoute(builder: (_) => const RegisterScreen()));
+    Navigator.pushAndRemoveUntil(
+        context,
+        MaterialPageRoute(builder: (_) => const RegisterScreen()),
+        (_) => false);
   }
 
   void _goToProfile() {
-    Navigator.push(context,
-        MaterialPageRoute(builder: (_) => const ProfileScreen()));
+    Navigator.push(
+        context, MaterialPageRoute(builder: (_) => const ProfileScreen()));
   }
 
   // ── Add / Edit menu dialog ─────────────────────────────────────────────────
@@ -215,12 +123,9 @@ _cleanlinessRating = metrics['cleanliness']!;
     final restaurant = context.read<AppState>().ownerRestaurant;
     if (restaurant == null) return;
 
-    final nameCtrl =
-        TextEditingController(text: editItem?.name ?? '');
-    final priceCtrl =
-        TextEditingController(text: editItem?.price ?? '');
-    final descCtrl =
-        TextEditingController(text: editItem?.description ?? '');
+    final nameCtrl = TextEditingController(text: editItem?.name ?? '');
+    final priceCtrl = TextEditingController(text: editItem?.price ?? '');
+    final descCtrl = TextEditingController(text: editItem?.description ?? '');
     Uint8List? pickedBytes = editItem?.imageBytes;
 
     showDialog(
@@ -233,25 +138,22 @@ _cleanlinessRating = metrics['cleanliness']!;
           }
 
           return Dialog(
-            shape: RoundedRectangleBorder(
-                borderRadius: BorderRadius.circular(16)),
+            shape:
+                RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
             child: SingleChildScrollView(
               padding: const EdgeInsets.all(20),
               child: Column(
                 mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
                   // Title row
                   Row(
                     mainAxisAlignment: MainAxisAlignment.spaceBetween,
                     children: [
                       Text(
-                        editItem == null
-                            ? 'ADD MENU ITEM'
-                            : 'EDIT MENU ITEM',
+                        editItem == null ? 'ADD MENU ITEM' : 'EDIT MENU ITEM',
                         style: const TextStyle(
-                            fontWeight: FontWeight.bold,
-                            fontSize: 14),
+                            fontWeight: FontWeight.bold, fontSize: 14),
                       ),
                       IconButton(
                         icon: const Icon(Icons.close),
@@ -277,7 +179,7 @@ _cleanlinessRating = metrics['cleanliness']!;
                         color: AppColors.lightGrey,
                         borderRadius: BorderRadius.circular(12),
                         border: Border.all(
-                            color: AppColors.grey.withOpacity(0.35),
+                            color: AppColors.grey.withValues(alpha: 0.35),
                             width: 1.5),
                       ),
                       clipBehavior: Clip.hardEdge,
@@ -285,25 +187,22 @@ _cleanlinessRating = metrics['cleanliness']!;
                           ? Stack(
                               fit: StackFit.expand,
                               children: [
-                                Image.memory(pickedBytes!,
-                                    fit: BoxFit.cover),
+                                Image.memory(pickedBytes!, fit: BoxFit.cover),
                                 // Overlay edit hint
                                 Positioned(
                                   bottom: 0,
                                   left: 0,
                                   right: 0,
                                   child: Container(
-                                    padding: const EdgeInsets.symmetric(
-                                        vertical: 6),
-                                    color:
-                                        Colors.black.withOpacity(0.45),
+                                    padding:
+                                        const EdgeInsets.symmetric(vertical: 6),
+                                    color: Colors.black.withValues(alpha: 0.45),
                                     child: const Row(
                                       mainAxisAlignment:
                                           MainAxisAlignment.center,
                                       children: [
                                         Icon(Icons.edit,
-                                            color: Colors.white,
-                                            size: 14),
+                                            color: Colors.white, size: 14),
                                         SizedBox(width: 6),
                                         Text('Tap to change photo',
                                             style: TextStyle(
@@ -315,81 +214,70 @@ _cleanlinessRating = metrics['cleanliness']!;
                                 ),
                               ],
                             )
-                          : editItem?.imagePath != null &&
-                        editItem!.imagePath!.isNotEmpty
-                    ? Image.network(
-                        "${getApiBaseUrl()}/uploads/${editItem.imagePath}",
-                        fit: BoxFit.cover,
-                        width: double.infinity,
-                        height: double.infinity,
-                      )
-                    : Column(
-                        mainAxisAlignment: MainAxisAlignment.center,
-                        children: [
-                          Icon(
-                            Icons.add_photo_alternate_outlined,
-                            size: 52,
-                            color: AppColors.grey.withOpacity(0.65),
-                          ),
-                          const SizedBox(height: 10),
-                          Text(
-                            'Tap to add food photo',
-                            style: TextStyle(
-                              fontSize: 13,
-                              color: AppColors.grey.withOpacity(0.8),
+                          : Column(
+                              mainAxisAlignment: MainAxisAlignment.center,
+                              children: [
+                                Icon(Icons.add_photo_alternate_outlined,
+                                    size: 52,
+                                    color:
+                                        AppColors.grey.withValues(alpha: 0.65)),
+                                const SizedBox(height: 10),
+                                Text('Tap to add food photo',
+                                    style: TextStyle(
+                                        fontSize: 13,
+                                        color: AppColors.grey
+                                            .withValues(alpha: 0.8))),
+                                const SizedBox(height: 4),
+                                Text('Gallery • Camera (mobile)',
+                                    style: TextStyle(
+                                        fontSize: 11,
+                                        color: AppColors.grey
+                                            .withValues(alpha: 0.6))),
+                              ],
                             ),
-                          ),
-                        ],
-                      )
                     ),
                   ),
 
                   // Remove photo button
                   if (pickedBytes != null)
                     TextButton.icon(
-                      onPressed: () =>
-                          setDlg(() => pickedBytes = null),
+                      onPressed: () => setDlg(() => pickedBytes = null),
                       icon: const Icon(Icons.delete_outline,
                           size: 16, color: Colors.red),
                       label: const Text('Remove photo',
-                          style: TextStyle(
-                              color: Colors.red, fontSize: 12)),
+                          style: TextStyle(color: Colors.red, fontSize: 12)),
                     ),
 
                   const SizedBox(height: 12),
 
                   // Name
                   const Text('FOOD MENU NAME',
-                      style: TextStyle(
-                          fontWeight: FontWeight.bold,
-                          fontSize: 12)),
+                      style:
+                          TextStyle(fontWeight: FontWeight.bold, fontSize: 12)),
                   const SizedBox(height: 6),
-                  _dlgField(nameCtrl,
-                      'e.g. Nasi Kukus Ayam Berempah'),
+                  _dlgField(nameCtrl, 'e.g. Nasi Kukus Ayam Berempah'),
                   const SizedBox(height: 12),
 
                   // Price
                   const Text('COST',
-                      style: TextStyle(
-                          fontWeight: FontWeight.bold,
-                          fontSize: 12)),
+                      style:
+                          TextStyle(fontWeight: FontWeight.bold, fontSize: 12)),
                   const SizedBox(height: 6),
                   _dlgField(priceCtrl, 'e.g. RM 10.50'),
                   const SizedBox(height: 12),
 
                   // Description
                   const Text('FOOD DETAILS',
-                      style: TextStyle(
-                          fontWeight: FontWeight.bold,
-                          fontSize: 12)),
+                      style:
+                          TextStyle(fontWeight: FontWeight.bold, fontSize: 12)),
                   const SizedBox(height: 6),
                   TextField(
                     controller: descCtrl,
                     maxLines: 3,
                     decoration: InputDecoration(
                       hintText: 'Describe this menu item...',
-                      hintStyle: const TextStyle(
-                          color: AppColors.grey, fontSize: 13),
+                      hintStyle:
+                          const TextStyle(color: AppColors.grey, fontSize: 13),
                       filled: true,
                       fillColor: AppColors.lightGrey,
                       border: OutlineInputBorder(
@@ -408,18 +296,16 @@ _cleanlinessRating = metrics['cleanliness']!;
                       TextButton(
                         onPressed: () => Navigator.pop(ctx),
                         child: const Text('Cancel',
-                            style:
-                                TextStyle(color: AppColors.grey)),
+                            style: TextStyle(color: AppColors.grey)),
                       ),
                       const SizedBox(width: 8),
                       ElevatedButton(
-                        onPressed: () async {
+                        onPressed: () {
                           if (nameCtrl.text.trim().isEmpty ||
                               priceCtrl.text.trim().isEmpty) {
                             ScaffoldMessenger.of(context)
                                 .showSnackBar(const SnackBar(
-                              content: Text(
-                                  'Name and price are required.'),
+                              content: Text('Name and price are required.'),
                             ));
                             return;
                           }
@@ -433,37 +319,6 @@ _cleanlinessRating = metrics['cleanliness']!;
                               imageBytes: pickedBytes,
                             );
                           } else {
-                            if (pickedBytes != null) {
-
-                              var request = http.MultipartRequest(
-                                'POST',
-                                Uri.parse(
-                                  '${getApiBaseUrl()}/update_menu_image',
-                                ),
-                              );
-
-                              request.fields['menu_id'] = editItem.id;
-
-                              request.files.add(
-                                http.MultipartFile.fromBytes(
-                                  'image',
-                                  pickedBytes!,
-                                  filename: 'menu_${editItem.id}.jpg',
-                                ),
-                              );
-
-                              print("UPLOADING IMAGE...");
-                              print("MENU ID = ${editItem.id}");
-
-                              print("UPLOADING MENU ID = ${editItem.id}");
-
-                              var response = await request.send();
-
-                              print("UPLOAD STATUS = ${response.statusCode}");
-
-                              await st.loadMenuItems();
-                            }
-
                             st.editMenuItem(
                               menuItemId: editItem.id,
                               name: nameCtrl.text,
@@ -489,8 +344,7 @@ _cleanlinessRating = metrics['cleanliness']!;
                           shape: RoundedRectangleBorder(
                               borderRadius: BorderRadius.circular(8)),
                         ),
-                        child: Text(
-                            editItem == null ? 'ADD' : 'SAVE'),
+                        child: Text(editItem == null ? 'ADD' : 'SAVE'),
                       ),
                     ],
                   ),
@@ -508,8 +362,7 @@ _cleanlinessRating = metrics['cleanliness']!;
       controller: ctrl,
       decoration: InputDecoration(
         hintText: hint,
-        hintStyle:
-            const TextStyle(color: AppColors.grey, fontSize: 13),
+        hintStyle: const TextStyle(color: AppColors.grey, fontSize: 13),
         filled: true,
         fillColor: AppColors.lightGrey,
         border: OutlineInputBorder(
@@ -522,9 +375,7 @@ _cleanlinessRating = metrics['cleanliness']!;
     );
   }
 
-void _confirmDelete(String id) {
-  
-
+  void _confirmDelete(String id) {
     showDialog(
       context: context,
       builder: (ctx) => AlertDialog(
@@ -532,16 +383,14 @@ void _confirmDelete(String id) {
         content: const Text('Delete this item?'),
         actions: [
           TextButton(
-              onPressed: () => Navigator.pop(ctx),
-              child: const Text('Cancel')),
+              onPressed: () => Navigator.pop(ctx), child: const Text('Cancel')),
           ElevatedButton(
             onPressed: () {
               context.read<AppState>().deleteMenuItem(id);
               Navigator.pop(ctx);
             },
             style: ElevatedButton.styleFrom(
-                backgroundColor: Colors.red,
-                foregroundColor: AppColors.white),
+                backgroundColor: Colors.red, foregroundColor: AppColors.white),
             child: const Text('Delete'),
           ),
         ],
@@ -555,172 +404,150 @@ void _confirmDelete(String id) {
     final state = context.watch<AppState>();
     final user = state.currentUser;
     final restaurant = state.ownerRestaurant;
-
-    print("USER ID = ${state.currentUser?.id}");
-    print("USER RESTAURANT ID = ${state.currentUser?.restaurantId}");
-    print("TOTAL RESTAURANTS = ${state.restaurants.length}");
-    print("OWNER RESTAURANT = ${restaurant?.name}");
-
-    final reviews = _reviews;
-    final menuItems = restaurant != null
-        ? state.menuItemsFor(restaurant.id)
-        : <MenuItem>[];
-    final avgRating = _avgRating;
-
+    final reviews =
+        restaurant != null ? state.reviewsFor(restaurant.id) : <Review>[];
+    final menuItems =
+        restaurant != null ? state.menuItemsFor(restaurant.id) : <MenuItem>[];
     return Scaffold(
-      backgroundColor: AppColors.backgroundGrey,
-      body: Column(
-        children: [
-          // ── Header ───────────────────────────────────────────────────
-          Container(
-            color: AppColors.headerBlue,
-            padding: EdgeInsets.only(
-              top: MediaQuery.of(context).padding.top + 10,
-              left: 12,
-              right: 12,
-              bottom: 12,
-            ),
-            child: Row(
+      appBar: AppBar(
+        title: const Text('Owner dashboard'),
+        actions: [
+          IconButton(
+              tooltip: 'Profile',
+              onPressed: _goToProfile,
+              icon: user?.avatarBytes == null
+                  ? const Icon(Icons.person_outline)
+                  : CircleAvatar(
+                      radius: 14,
+                      backgroundImage: MemoryImage(user!.avatarBytes!))),
+          IconButton(
+              tooltip: 'Sign out',
+              onPressed: _logout,
+              icon: const Icon(Icons.logout)),
+        ],
+      ),
+      bottomNavigationBar: NavigationBar(
+        selectedIndex: _selectedTab,
+        onDestinationSelected: (index) => setState(() => _selectedTab = index),
+        destinations: const [
+          NavigationDestination(
+              icon: Icon(Icons.dashboard_outlined), label: 'Overview'),
+          NavigationDestination(
+              icon: Icon(Icons.restaurant_menu), label: 'Menu'),
+          NavigationDestination(
+              icon: Icon(Icons.insights_outlined), label: 'Analytics'),
+        ],
+      ),
+      body: SafeArea(
+        child: PageWidth(
+          child: RefreshIndicator(
+            onRefresh: state.loadRestaurants,
+            child: ListView(
+              key: PageStorageKey(_selectedTab),
+              physics: const AlwaysScrollableScrollPhysics(),
+              padding: const EdgeInsets.only(bottom: 28),
               children: [
-                // Avatar / profile button
-                GestureDetector(
-                  onTap: _goToProfile,
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(16, 8, 16, 16),
                   child: Container(
-                    width: 44,
-                    height: 44,
+                    padding: const EdgeInsets.all(22),
                     decoration: BoxDecoration(
-                      shape: BoxShape.circle,
-                      color: AppColors.white,
-                      border: Border.all(
-                          color: Colors.white70, width: 2),
+                        color: AppColors.primary,
+                        borderRadius: BorderRadius.circular(24)),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                            user == null
+                                ? 'Restaurant workspace'
+                                : 'Welcome, ${user.name}',
+                            style: const TextStyle(color: AppColors.white)),
+                        const SizedBox(height: 6),
+                        Text(restaurant?.name ?? 'Your restaurant',
+                            style: Theme.of(context)
+                                .textTheme
+                                .headlineLarge
+                                ?.copyWith(color: AppColors.white)),
+                        if (restaurant != null) ...[
+                          const SizedBox(height: 8),
+                          Text(
+                              restaurant.totalReviews == 0
+                                  ? 'No ratings yet'
+                                  : '? ${state.averageRatingFor(restaurant.id).toStringAsFixed(1)} ? ${restaurant.totalReviews} reviews',
+                              style: const TextStyle(color: AppColors.white)),
+                        ],
+                      ],
                     ),
-                    clipBehavior: Clip.hardEdge,
-                    child: user?.avatarBytes != null
-                        ? BytesImage(
-                            bytes: user!.avatarBytes,
-                            width: 44,
-                            height: 44,
-                            fit: BoxFit.cover,
-                            borderRadius: BorderRadius.circular(999),
-                            placeholder: const Icon(Icons.storefront,
-                                color: AppColors.headerBlue, size: 24),
+                  ),
+                ),
+                if (restaurant == null)
+                  Padding(
+                    padding: const EdgeInsets.all(16),
+                    child: state.restaurantsLoading
+                        ? const LinearProgressIndicator()
+                        : Text(state.restaurantLoadFailed
+                            ? 'Could not load your restaurant. Pull down to retry.'
+                            : 'No restaurant is linked to this account.'),
+                  )
+                else if (_selectedTab != 1 &&
+                    reviews.isEmpty &&
+                    (state.reviewsLoadFailed(restaurant.id) ||
+                        state.detailsLoading(restaurant.id) ||
+                        state.discoveryMetadataLoading))
+                  Padding(
+                    padding: const EdgeInsets.all(16),
+                    child: state.reviewsLoadFailed(restaurant.id)
+                        ? Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              const Text('Could not load customer reviews.'),
+                              TextButton(
+                                onPressed: () =>
+                                    state.loadRestaurantDetails(restaurant.id),
+                                child: const Text('Try again'),
+                              ),
+                            ],
                           )
-                        : const Icon(Icons.storefront,
-                            color: AppColors.headerBlue,
-                            size: 24),
-                  ),
-                ),
-                const SizedBox(width: 10),
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      const Text('WELCOME',
-                          style: TextStyle(
-                              color: Colors.white70,
-                              fontSize: 11,
-                              fontWeight: FontWeight.w600)),
-                      Text(
-                        restaurant?.name.toUpperCase() ??
-                            'MY RESTAURANT',
-                        style: const TextStyle(
-                            color: AppColors.white,
-                            fontWeight: FontWeight.bold,
-                            fontSize: 13),
-                        overflow: TextOverflow.ellipsis,
-                      ),
-                    ],
-                  ),
-                ),
-                // Profile text button
-                TextButton(
-                  onPressed: _goToProfile,
-                  child: const Text('Profile',
-                      style: TextStyle(
-                          color: Colors.white70,
-                          fontSize: 12)),
-                ),
-                // Logout
-                GestureDetector(
-                  onTap: _logout,
-                  child: Container(
-                    padding: const EdgeInsets.symmetric(
-                        horizontal: 12, vertical: 7),
-                    decoration: BoxDecoration(
-                      color: AppColors.black,
-                      borderRadius: BorderRadius.circular(8),
-                    ),
-                    child: const Text('LOG OUT',
-                        style: TextStyle(
-                            color: AppColors.white,
-                            fontWeight: FontWeight.bold,
-                            fontSize: 11)),
-                  ),
-                ),
-              ],
-            ),
-          ),
-
-          // ── Body ─────────────────────────────────────────────────────
-          Expanded(
-            child: SingleChildScrollView(
-              child: Column(
-                children: [
+                        : const LinearProgressIndicator(
+                            semanticsLabel: 'Loading customer reviews'),
+                  )
+                else if (_selectedTab == 0) ...[
                   _RatingSummaryCard(reviews: reviews),
-                  const SizedBox(height: 8),
-                  _CategoryScoresCard(
-                    food: _foodRating,
-                    service: _serviceRating,
-                    price: _priceRating,
-                    cleanliness: _cleanlinessRating,
-                  ),
+                  const SizedBox(height: 12),
                   _CategoryScoresCard(reviews: reviews),
-                  const SizedBox(height: 8),
-                  _isPremium
-                      ? _AISummaryCard(reviews: reviews)
-                      : _LockedAISummaryCard(),
-                  const SizedBox(height: 8),
-                  _TabBar(
-                    tabs: _tabs,
-                    selected: _selectedTab,
-                    onTap: (i) => setState(() => _selectedTab = i),
+                  const SizedBox(height: 16),
+                  Padding(
+                    padding: const EdgeInsets.symmetric(horizontal: 16),
+                    child: Text('Recent reviews',
+                        style: Theme.of(context).textTheme.titleLarge),
                   ),
-                  const SizedBox(height: 8),
-                  if (_selectedTab == 0) _ReviewsTab(reviews: reviews),
-                  if (_selectedTab == 1)
-                    _MenuTab(
+                  const SizedBox(height: 10),
+                  _ReviewsTab(reviews: reviews),
+                ] else if (_selectedTab == 1)
+                  _MenuTab(
                       items: menuItems,
                       onAdd: () => _showMenuDialog(),
                       onEdit: (item) => _showMenuDialog(editItem: item),
-                      onDelete: _confirmDelete,
-                    ),
-                  if (_selectedTab == 2)
-                    _AnalyticsTab(
+                      onDelete: _confirmDelete)
+                else ...[
+                  _AnalyticsTab(
                       reviews: reviews,
                       isPremium: _isPremium,
                       onUpgrade: () {
-                        setState(() {
-                          _isPremium = true;
-                        });
-                        ScaffoldMessenger.of(context).showSnackBar(
-                          const SnackBar(content: Text('Premium Analytics unlocked!')),
-                        );
-                      },
-                    ),
-                  const SizedBox(height: 32),
+                        setState(() => _isPremium = true);
+                        ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
+                            content: Text(
+                                'Premium analytics enabled for this session.')));
+                      }),
                 ],
-              ),
+              ],
             ),
           ),
-        ],
+        ),
       ),
     );
   }
 }
-
-// ─────────────────────────────────────────────────────────────────────────────
-// Sub-widgets
-// ─────────────────────────────────────────────────────────────────────────────
 
 class _RatingSummaryCard extends StatelessWidget {
   final List<Review> reviews;
@@ -750,7 +577,7 @@ class _RatingSummaryCard extends StatelessWidget {
         borderRadius: BorderRadius.circular(16),
         boxShadow: [
           BoxShadow(
-            color: Colors.black.withOpacity(0.04),
+            color: Colors.black.withValues(alpha: 0.04),
             blurRadius: 8,
             offset: const Offset(0, 2),
           ),
@@ -797,12 +624,8 @@ class _RatingSummaryCard extends StatelessWidget {
               (i) => Padding(
                 padding: const EdgeInsets.only(right: 2),
                 child: Icon(
-                  avg > 0 && i < avg.round()
-                      ? Icons.star
-                      : Icons.star_border,
-                  color: avg > 0
-                      ? const Color(0xFFFFC107)
-                      : AppColors.grey,
+                  avg > 0 && i < avg.round() ? Icons.star : Icons.star_border,
+                  color: avg > 0 ? const Color(0xFFFFC107) : AppColors.grey,
                   size: 20,
                 ),
               ),
@@ -810,7 +633,9 @@ class _RatingSummaryCard extends StatelessWidget {
           ),
           const SizedBox(height: 4),
           Text(
-            total > 0 ? '$total rating${total == 1 ? '' : 's'}' : 'No ratings yet',
+            total > 0
+                ? '$total rating${total == 1 ? '' : 's'}'
+                : 'No ratings yet',
             style: TextStyle(
               fontSize: 12,
               color: total > 0 ? AppColors.textMuted : AppColors.grey,
@@ -843,8 +668,7 @@ class _RatingSummaryCard extends StatelessWidget {
                             fontWeight: FontWeight.w500,
                             color: AppColors.textDark)),
                     const SizedBox(width: 3),
-                    const Icon(Icons.star,
-                        size: 13, color: Color(0xFFFFC107)),
+                    const Icon(Icons.star, size: 13, color: Color(0xFFFFC107)),
                   ],
                 ),
               ),
@@ -856,8 +680,8 @@ class _RatingSummaryCard extends StatelessWidget {
                     value: fraction,
                     minHeight: 12,
                     backgroundColor: AppColors.lightGrey,
-                    valueColor: const AlwaysStoppedAnimation<Color>(
-                        Color(0xFFFFC107)),
+                    valueColor:
+                        const AlwaysStoppedAnimation<Color>(Color(0xFFFFC107)),
                   ),
                 ),
               ),
@@ -886,13 +710,18 @@ class _CategoryScoresCard extends StatelessWidget {
   final List<Review> reviews;
   const _CategoryScoresCard({required this.reviews});
 
-  void _showAspectReviews(BuildContext context, String aspectKey, String label) {
+  void _showAspectReviews(
+      BuildContext context, String aspectKey, String label) {
     final allReviews = filterReviewsByAspect(reviews, aspectKey);
 
     // Compute stats for header
     final totalCount = allReviews.length;
-    final positiveCount = allReviews.where((r) => r.sentiment.trim().toUpperCase() == 'POSITIVE').length;
-    final negativeCount = allReviews.where((r) => r.sentiment.trim().toUpperCase() == 'NEGATIVE').length;
+    final positiveCount = allReviews
+        .where((r) => r.sentiment.trim().toUpperCase() == 'POSITIVE')
+        .length;
+    final negativeCount = allReviews
+        .where((r) => r.sentiment.trim().toUpperCase() == 'NEGATIVE')
+        .length;
     final avgAspectRating = totalCount > 0
         ? allReviews.map((r) => r.stars).reduce((a, b) => a + b) / totalCount
         : 0.0;
@@ -919,141 +748,97 @@ class _CategoryScoresCard extends StatelessWidget {
   Widget build(BuildContext context) {
     final results = analyzeCategoryScores(reviews);
 
-    final aspectKeys = ['food', 'service', 'price', 'cleanliness'];
-    final aspectLabels = ['Food', 'Service', 'Price', 'Cleanliness'];
+    const aspectKeys = ['food', 'service', 'price', 'cleanliness'];
+
+    Widget aspectCard(int index) {
+      final result = results[index];
+      final aspect = aspectKeys[index];
+      final matches = filterReviewsByAspect(reviews, aspect);
+      final positive = matches.where((r) => r.sentiment == 'POSITIVE').length;
+      final negative = matches.where((r) => r.sentiment == 'NEGATIVE').length;
+      return Card(
+        color: AppColors.backgroundGrey,
+        clipBehavior: Clip.antiAlias,
+        child: InkWell(
+          onTap: () => _showAspectReviews(context, aspect, result.label),
+          child: Padding(
+            padding: const EdgeInsets.all(12),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Row(
+                  children: [
+                    Icon(
+                      const [
+                        Icons.restaurant,
+                        Icons.room_service_outlined,
+                        Icons.payments_outlined,
+                        Icons.cleaning_services_outlined
+                      ][index],
+                      color: AppColors.primary,
+                      size: 20,
+                    ),
+                    const Spacer(),
+                    const Icon(Icons.chevron_right,
+                        color: AppColors.grey, size: 20),
+                  ],
+                ),
+                const SizedBox(height: 6),
+                Text(result.label,
+                    style: Theme.of(context).textTheme.titleMedium),
+                Text(
+                    result.hasData
+                        ? '${result.avgScore.toStringAsFixed(1)} / 5'
+                        : '—',
+                    style: const TextStyle(
+                        color: AppColors.primary, fontWeight: FontWeight.w700)),
+                const SizedBox(height: 8),
+                if (matches.isEmpty)
+                  const Text('No mentions',
+                      style: TextStyle(color: AppColors.grey))
+                else
+                  Wrap(
+                    spacing: 5,
+                    runSpacing: 4,
+                    children: [
+                      SentimentBadge('POSITIVE', count: positive),
+                      SentimentBadge('NEGATIVE', count: negative),
+                    ],
+                  ),
+              ],
+            ),
+          ),
+        ),
+      );
+    }
 
     return Padding(
       padding: const EdgeInsets.symmetric(horizontal: 16),
-      child: GridView.count(
-        crossAxisCount: 2,
-        shrinkWrap: true,
-        physics: const NeverScrollableScrollPhysics(),
-        childAspectRatio: 3.2,
-        mainAxisSpacing: 8,
-        crossAxisSpacing: 8,
-        children: List.generate(4, (i) {
-          final result = results[i];
-          return GestureDetector(
-            onTap: () =>
-                _showAspectReviews(context, aspectKeys[i], aspectLabels[i]),
-            child: Container(
-              padding: const EdgeInsets.symmetric(
-                  horizontal: 12, vertical: 8),
-              decoration: BoxDecoration(
-                color: const Color(0xFF6B7FA3),
-                borderRadius: BorderRadius.circular(10),
-              ),
-              child: Row(
-                children: [
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      mainAxisAlignment: MainAxisAlignment.center,
-                      children: [
-                        Text(result.label,
-                            style: const TextStyle(
-                                color: AppColors.white, fontSize: 12)),
-                        const SizedBox(height: 4),
-                        Row(children: [
-                          Expanded(
-                            child: ClipRRect(
-                              borderRadius: BorderRadius.circular(3),
-                              child: LinearProgressIndicator(
-                                value: result.hasData
-                                    ? result.avgScore / 5.0
-                                    : 0.0,
-                                minHeight: 5,
-                                backgroundColor:
-                                    AppColors.white.withOpacity(0.3),
-                                valueColor:
-                                    const AlwaysStoppedAnimation<Color>(
-                                        Color(0xFFFFC107)),
-                              ),
-                            ),
-                          ),
-                          const SizedBox(width: 6),
-                          Text(
-                            result.hasData
-                                ? result.avgScore.toStringAsFixed(1)
-                                : 'N/A',
-                            style: const TextStyle(
-                                color: AppColors.white,
-                                fontSize: 11,
-                                fontWeight: FontWeight.bold),
-                          ),
-                        ]),
-                      ],
-                    ),
+      child: Card(
+        child: Padding(
+          padding: const EdgeInsets.all(18),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Text('What diners mention',
+                  style: Theme.of(context).textTheme.titleLarge),
+              const SizedBox(height: 14),
+              for (var index = 0; index < results.length; index += 2) ...[
+                if (index > 0) const SizedBox(height: 10),
+                IntrinsicHeight(
+                  child: Row(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      Expanded(child: aspectCard(index)),
+                      const SizedBox(width: 10),
+                      Expanded(child: aspectCard(index + 1)),
+                    ],
                   ),
-                  const SizedBox(width: 6),
-                ],
-              ),
-            ),
-          );
-        }),
-      ),
-    );
-  }
-}
-
-class _LockedAISummaryCard extends StatelessWidget {
-  @override
-  Widget build(BuildContext context) {
-    return Container(
-      margin: const EdgeInsets.symmetric(horizontal: 16),
-      padding: const EdgeInsets.all(14),
-      decoration: BoxDecoration(
-        color: AppColors.white,
-        borderRadius: BorderRadius.circular(12),
-        border: Border.all(color: const Color(0xFFE5E7EB)),
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Row(
-            children: const [
-              Icon(Icons.lock_outline, size: 18, color: Color(0xFFFFC107)),
-              SizedBox(width: 8),
-              Text(
-                'AI Summary',
-                style: TextStyle(fontWeight: FontWeight.bold, fontSize: 14),
-              ),
+                ),
+              ],
             ],
           ),
-          const SizedBox(height: 6),
-          Text(
-            'Unlock Premium to generate AI summaries from customer reviews.',
-            style: TextStyle(
-              color: AppColors.grey,
-              fontSize: 12,
-              height: 1.4,
-            ),
-          ),
-          const SizedBox(height: 10),
-          SizedBox(
-            width: double.infinity,
-            child: ElevatedButton(
-              onPressed: () {
-                ScaffoldMessenger.of(context).showSnackBar(
-                  const SnackBar(content: Text('Premium upgrade coming soon!')),
-                );
-              },
-              style: ElevatedButton.styleFrom(
-                backgroundColor: const Color(0xFFFFC107),
-                foregroundColor: Colors.white,
-                elevation: 0,
-                padding: const EdgeInsets.symmetric(vertical: 12),
-                shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(10),
-                ),
-              ),
-              child: const Text(
-                'Upgrade to Premium',
-                style: TextStyle(fontWeight: FontWeight.bold),
-              ),
-            ),
-          ),
-        ],
+        ),
       ),
     );
   }
@@ -1063,7 +848,6 @@ class _AISummaryCard extends StatefulWidget {
   final List<Review> reviews;
   const _AISummaryCard({required this.reviews});
 
-
   @override
   State<_AISummaryCard> createState() => _AISummaryCardState();
 }
@@ -1072,37 +856,6 @@ class _AISummaryCardState extends State<_AISummaryCard> {
   bool _isLoading = false;
   String? _groqSummary;
   String? _error;
-
-  List<String> _topKeywords(List<Review> reviews, String sentiment, {int limit = 5}) {
-    if (reviews.isEmpty) return const [];
-
-    const tokenRegex = r"[a-zA-Z]+";
-    final freq = <String, int>{};
-
-    for (final review in reviews) {
-      if (review.sentiment.trim().toLowerCase() != sentiment.trim().toLowerCase()) continue;
-      final text = review.text.toLowerCase();
-      final tokens = tokenRegex
-          .allMatches(text)
-          .map((m) => (m.group(0) ?? '').trim())
-          .where((w) => w.isNotEmpty)
-          .where((w) => w.length >= 3)
-          .where((w) => !_sentimentStopWords.contains(w))
-          .toList();
-
-      final uniqueTokens = tokens.toSet();
-      for (final w in uniqueTokens) {
-        freq[w] = (freq[w] ?? 0) + 1;
-      }
-    }
-
-    if (freq.isEmpty) return const [];
-
-    final sorted = freq.entries.toList()
-      ..sort((a, b) => b.value.compareTo(a.value));
-
-    return sorted.take(limit).map((e) => e.key).toList();
-  }
 
   @override
   void initState() {
@@ -1123,12 +876,15 @@ class _AISummaryCardState extends State<_AISummaryCard> {
     }
   }
 
-  Future<void> _loadGroqSummary() async {
+  int _request = 0;
 
+  Future<void> _loadGroqSummary() async {
+    final request = ++_request;
     if (widget.reviews.isEmpty) {
       // Keep UX: show fallback message.
       setState(() {
-        _groqSummary = 'No reviews yet. AI summary will appear once customers submit reviews.';
+        _groqSummary =
+            'No reviews yet. AI summary will appear once customers submit reviews.';
         _isLoading = false;
         _error = null;
       });
@@ -1142,9 +898,8 @@ class _AISummaryCardState extends State<_AISummaryCard> {
 
     try {
       // Normalize sentiment casing once to avoid mismatches like 'positive' vs 'POSITIVE'.
-      final normalizedSentiments = widget.reviews
-          .map((r) => r.sentiment.trim().toUpperCase())
-          .toList();
+      final normalizedSentiments =
+          widget.reviews.map((r) => r.sentiment.trim().toUpperCase()).toList();
 
       final pos = normalizedSentiments.where((s) => s == 'POSITIVE').length;
       final neg = normalizedSentiments.where((s) => s == 'NEGATIVE').length;
@@ -1153,144 +908,40 @@ class _AISummaryCardState extends State<_AISummaryCard> {
       final avg =
           widget.reviews.map((r) => r.stars).reduce((a, b) => a + b) / total;
 
-      final positiveKeywords = _topKeywords(widget.reviews, 'POSITIVE', limit: 8);
-      final negativeKeywords = _topKeywords(widget.reviews, 'NEGATIVE', limit: 8);
-
-      // Requested debug logging
-      // ignore: avoid_print
-      print('AI Summary Debug -> totalReviews=$total');
-      // ignore: avoid_print
-      print('AI Summary Debug -> positive review count=$pos');
-      // ignore: avoid_print
-      print('AI Summary Debug -> negative review count=$neg');
-      // ignore: avoid_print
-      print('AI Summary Debug -> extracted positive keywords=$positiveKeywords');
-      // ignore: avoid_print
-      print('AI Summary Debug -> extracted negative keywords=$negativeKeywords');
-
-      // Debug logging: show extracted keywords before fallback/Groq call.
-      // ignore: avoid_print
-      print('AI Summary Debug -> positiveKeywords extracted(before fallback)=$positiveKeywords');
-      // ignore: avoid_print
-      print('AI Summary Debug -> negativeKeywords extracted(before fallback)=$negativeKeywords');
-
-      // If keyword extraction yields empty, fall back to the rule-based keyword sets.
-      final fallbackPositive = _fallbackPositiveKeywords.map((e) => e.word).take(8).toList();
-      final fallbackNegative = _fallbackNegativeKeywords.map((e) => e.word).take(8).toList();
-
-      // Hard guarantee: never send empty arrays.
-      final positiveKeywordsToSend =
-          (positiveKeywords.isEmpty ? fallbackPositive : positiveKeywords).where((x) => x.trim().isNotEmpty).toList();
-      final negativeKeywordsToSend =
-          (negativeKeywords.isEmpty ? fallbackNegative : negativeKeywords).where((x) => x.trim().isNotEmpty).toList();
-
-      // Final guard for extreme cases.
-      final positiveKeywordsFinal = positiveKeywordsToSend.isEmpty
-          ? fallbackPositive
-          : positiveKeywordsToSend;
-      final negativeKeywordsFinal = negativeKeywordsToSend.isEmpty
-          ? fallbackNegative
-          : negativeKeywordsToSend;
-
-      // ignore: avoid_print
-      print('AI Summary Debug -> sending positiveKeywords=$positiveKeywordsFinal');
-      // ignore: avoid_print
-      print('AI Summary Debug -> sending negativeKeywords=$negativeKeywordsFinal');
-
-      // NOTE: update to your Flask host if different.
-      final flaskBaseUrl = getApiBaseUrl();
-      final uri = Uri.parse('$flaskBaseUrl/groq/summary');
-
-
-
-// Requested debug: print exact values being sent to Groq via Flask.
-      final reviewsForDebug = widget.reviews;
-      // ignore: avoid_print
-      print('REVIEWS: ${reviewsForDebug.length}');
-      // ignore: avoid_print
-      print(
-          'SENTIMENTS: ${reviewsForDebug.map((r) => r.sentiment).toList()}');
-
-      final posWords = _buildWordCloud(
-        reviewsForDebug,
-        'POSITIVE',
-        5,
-      );
-      final negWords = _buildWordCloud(
-        reviewsForDebug,
-        'NEGATIVE',
-        5,
-      );
-
-      // ignore: avoid_print
-      print('POS WORDS: ${posWords.map((w) => w.word).toList()}');
-      // ignore: avoid_print
-      print('NEG WORDS: ${negWords.map((w) => w.word).toList()}');
-
-      final posKeywordsToSend = posWords.map((w) => w.word).toList();
-      final negKeywordsToSend = negWords.map((w) => w.word).toList();
-
-      // Do not send "—". If keyword list is empty, send fallback keywords.
-      List<String> _fallbackFromWeighted(List<WeightedWord> src) =>
-          src.map((e) => e.word).where((x) => x.trim().isNotEmpty).toList();
-
-      final groqFallbackPositive = _fallbackFromWeighted(
-        _fallbackPositiveKeywords.take(5).toList(),
-      );
-      final groqFallbackNegative = _fallbackFromWeighted(
-        _fallbackNegativeKeywords.take(5).toList(),
-      );
-
-      final positiveKeywordsForGroq = posKeywordsToSend.isEmpty
-          ? groqFallbackPositive
-          : posKeywordsToSend;
-      final negativeKeywordsForGroq = negKeywordsToSend.isEmpty
-          ? groqFallbackNegative
-          : negKeywordsToSend;
-
-      // Final guard: remove blanks and ensure no '—' gets sent.
-      final positiveKeywordsFinalForGroq = positiveKeywordsForGroq
-          .map((x) => x.toString().trim())
-          .where((x) => x.isNotEmpty)
-          .where((x) => x != '—')
+      final positiveKeywords = _buildWordCloud(widget.reviews, 'POSITIVE', 8)
+          .map((entry) => entry.word)
           .toList();
-      final negativeKeywordsFinalForGroq = negativeKeywordsForGroq
-          .map((x) => x.toString().trim())
-          .where((x) => x.isNotEmpty)
-          .where((x) => x != '—')
+      final negativeKeywords = _buildWordCloud(widget.reviews, 'NEGATIVE', 8)
+          .map((entry) => entry.word)
           .toList();
 
-      // ignore: avoid_print
-      print(
-          'AI Summary Debug -> sending positiveKeywords=${positiveKeywordsFinalForGroq}');
-      // ignore: avoid_print
-      print(
-          'AI Summary Debug -> sending negativeKeywords=${negativeKeywordsFinalForGroq}');
-
-      // Use the printed keyword lists for the payload.
+      final uri = Uri.parse('${getApiBaseUrl()}/groq/summary');
       final body = {
         'totalReviews': total,
         'avgRating': avg,
         'positiveCount': pos,
         'negativeCount': neg,
-        'positiveKeywords': positiveKeywordsFinalForGroq,
-        'negativeKeywords': negativeKeywordsFinalForGroq,
+        'positiveKeywords': positiveKeywords,
+        'negativeKeywords': negativeKeywords,
       };
 
-
-      final resp = await http.post(
-        uri,
-        headers: {'Content-Type': 'application/json'},
-        body: jsonEncode(body),
-      );
+      final resp = await http
+          .post(
+            uri,
+            headers: {'Content-Type': 'application/json'},
+            body: jsonEncode(body),
+          )
+          .timeout(const Duration(seconds: 25));
 
       if (resp.statusCode != 200) {
-        throw Exception('Groq summary request failed: ${resp.statusCode} ${resp.body}');
+        throw Exception(
+            'Groq summary request failed: ${resp.statusCode} ${resp.body}');
       }
 
       final decoded = jsonDecode(resp.body);
       final summary = decoded['summary'];
       if (summary is String && summary.trim().isNotEmpty) {
+        if (!mounted || request != _request) return;
         setState(() {
           _groqSummary = summary.trim();
           _isLoading = false;
@@ -1300,6 +951,7 @@ class _AISummaryCardState extends State<_AISummaryCard> {
         throw Exception('Invalid Groq response format');
       }
     } catch (e) {
+      if (!mounted || request != _request) return;
       setState(() {
         _error = e.toString();
         _groqSummary = null;
@@ -1308,383 +960,60 @@ class _AISummaryCardState extends State<_AISummaryCard> {
     }
   }
 
-  String _summaryRuleBased(List<Review> reviews) {
-
-    if (reviews.isEmpty) {
-      return 'No reviews available yet. Customer insights will appear once reviews are submitted.';
-    }
-
-
-    final pos =
-        reviews.where((r) => r.sentiment.trim().toLowerCase() == 'positive').length;
-    final neg =
-        reviews.where((r) => r.sentiment.trim().toLowerCase() == 'negative').length;
-
-    final avg =
-        reviews.map((r) => r.stars).reduce((a, b) => a + b) / reviews.length;
-
-    final total = reviews.length;
-    final trend = () {
-      if (pos > neg) return 'mostly positive';
-      if (neg > pos) return 'mostly negative';
-      return 'mixed';
-    }();
-
-    // Reuse existing rule-based tokenization + stopwords (no additional ML).
-    const tokenRegex = r"[a-zA-Z]+";
-
-    List<WeightedWord> topPositive = [];
-    List<WeightedWord> topNegative = [];
-
-    Map<String, int> _buildFreq(String sentiment) {
-      final freq = <String, int>{};
-      for (final review in reviews) {
-        if (review.sentiment.trim().toUpperCase() != sentiment) continue;
-
-        final text = review.text.toLowerCase();
-        final tokens = tokenRegex
-            .allMatches(text)
-            .map((m) => (m.group(0) ?? '').trim())
-            .where((w) => w.isNotEmpty)
-            .where((w) => w.length >= 3)
-            .where((w) => !_sentimentStopWords.contains(w))
-            .toList();
-
-        final uniqueTokens = tokens.toSet();
-        for (final w in uniqueTokens) {
-          freq[w] = (freq[w] ?? 0) + 1;
-        }
-      }
-      return freq;
-    }
-
-    Map<String, int> _freqToTop(Map<String, int> freq, int limit) {
-      if (freq.isEmpty) return {};
-      final sorted = freq.entries.toList()
-        ..sort((a, b) => b.value.compareTo(a.value));
-      final top = sorted.take(limit).toList();
-      final maxCount = top.isNotEmpty ? top.first.value : 1;
-      final out = <String, int>{};
-      for (final e in top) {
-        // Weight isn't used for text summary; keep simple counts.
-        out[e.key] = maxCount > 0 ? (e.value / maxCount * 1000).toInt() : 0;
-      }
-      return out;
-    }
-
-    final posFreq = _buildFreq('POSITIVE');
-    final negFreq = _buildFreq('NEGATIVE');
-
-    final posTopMap = _freqToTop(posFreq, 5);
-    final negTopMap = _freqToTop(negFreq, 5);
-
-    topPositive = posTopMap.entries
-        .map((e) => WeightedWord(word: e.key, weight: e.value.toDouble()))
-        .toList();
-    topNegative = negTopMap.entries
-        .map((e) => WeightedWord(word: e.key, weight: e.value.toDouble()))
-        .toList();
-
-    String _fmtKeywords(List<WeightedWord> words) {
-      if (words.isEmpty) return '—';
-      final list = words.take(3).map((w) => "'${w.word}'").toList();
-      return list.join(', ');
-    }
-
-    final mostPos = _fmtKeywords(topPositive);
-    final mostNeg = _fmtKeywords(topNegative);
-
-    // Actionable recommendations driven by keyword patterns.
-    // (Still rule-based; multilingual friendly keywords included.)
-    final negativeRecs = <String>[];
-    void addRec(String rec) {
-      if (!negativeRecs.contains(rec)) negativeRecs.add(rec);
-    }
-
-    bool containsAny(List<WeightedWord> words, List<String> keys) {
-      final set = words.map((w) => w.word.toLowerCase()).toSet();
-      return keys.any(set.contains);
-    }
-
-    final negWords = topNegative;
-
-    if (containsAny(negWords, ['dirty', 'clean', 'smelly', 'basi', 'cold', 'crowded'])) {
-      // cleanliness-related hints
-      if (containsAny(negWords, ['dirty', 'smelly'])) {
-        addRec('Focus on cleanliness and odor control (e.g., sanitize tables/toilets more consistently).');
-      }
-      if (containsAny(negWords, ['clean'])) {
-        // if 'clean' appears as negative keyword, it can indicate mismatch (e.g., “not clean”)—still a cleanliness cue.
-        addRec('Double-check cleanliness checkpoints (tables, utensils, and washroom).');
-      }
-      if (containsAny(negWords, ['cold'])) {
-        addRec('Improve temperature consistency so food arrives hot/fresh.');
-      }
-      if (containsAny(negWords, ['basi'])) {
-        addRec('Improve freshness and prep timing to avoid “stale/old” taste.');
-      }
-    }
-
-    if (containsAny(negWords, ['slow'])) {
-      addRec('Reduce waiting time by optimizing kitchen workflow and queue management.');
-    }
-
-    if (containsAny(negWords, ['wait', 'late'])) {
-      addRec('Set clearer service expectations and work on faster order turnaround.');
-    }
-
-    if (containsAny(negWords, ['rude'])) {
-      addRec('Re-train staff on friendly service and faster, more polite responses.');
-    }
-
-    if (containsAny(negWords, ['expensive'])) {
-      addRec('Review pricing/value: consider bundle deals, promotions, or portion/value alignment.');
-    }
-
-    if (containsAny(negWords, ['noisy', 'crowded'])) {
-      addRec('Manage crowding/noise (spacing, seating flow, and staff coverage) for a calmer dining experience.');
-    }
-
-    if (negativeRecs.isEmpty) {
-      // Generic but still actionable.
-      addRec('Keep improving service and food consistency—use the feedback themes from your next reviews to target specific fixes.');
-    }
-
-    // Positive recommendations (what to keep doing)
-    final posRecs = <String>[];
-    final posWords = topPositive;
-    void addPosRec(String rec) {
-      if (!posRecs.contains(rec)) posRecs.add(rec);
-    }
-
-    if (containsAny(posWords, ['sedap', 'delicious', 'tasty', 'fresh', 'hot', 'pleasant'])) {
-      addPosRec('Keep doing what customers love about food quality—maintain freshness and taste consistency.');
-    }
-    if (containsAny(posWords, ['friendly', 'fast', 'excellent'])) {
-      addPosRec('Strengthen the strengths in service speed and friendliness with consistent staff practices.');
-    }
-
-    String _joinRecs(List<String> recs) {
-      if (recs.isEmpty) return '';
-      final shown = recs.take(2).toList();
-      return shown.join(' ');
-    }
-
-    String recommendations = '';
-    if (trend == 'mostly positive') {
-      recommendations = 'Keep the momentum. ' +
-          (posRecs.isEmpty
-              ? 'Monitor what\'s working and maintain quality standards across food and service.'
-              : _joinRecs(posRecs));
-
-      // Add one gentle improvement from negative side if available.
-      if (topNegative.isNotEmpty) {
-        recommendations += ' At the same time, address the biggest concerns (e.g., ' +
-            mostNeg.replaceAll("'", '') + ' ) to make the experience even smoother.';
-      }
-    } else if (trend == 'mostly negative') {
-      recommendations = 'Prioritize fixes that match the feedback. ' + _joinRecs(negativeRecs);
-      if (topPositive.isNotEmpty) {
-        recommendations += ' Also, protect your strengths (e.g., ' +
-            mostPos.replaceAll("'", '') + ') so improvement doesn\'t reduce quality.';
-      }
-    } else {
-      recommendations = 'You have a mix of praise and concerns. ' +
-          'Focus on resolving the top negative themes first (e.g., ' +
-          mostNeg.replaceAll("'", '') + ') while continuing what customers like most (e.g., ' +
-          mostPos.replaceAll("'", '') + ').';
-    }
-
-    // Final owner-friendly business insight summary.
-    final trendLabel = () {
-      if (trend == 'mostly positive') return 'Overall sentiment is positive';
-      if (trend == 'mostly negative') return 'Overall sentiment is negative';
-      return 'Overall sentiment is mixed';
-    }();
-
-    return '$trendLabel with an average rating of ${avg.toStringAsFixed(1)}★ from $total reviews. ' +
-        'Most common positive keywords: $mostPos. ' +
-        'Most common negative keywords: $mostNeg. ' +
-        recommendations;
-  }
-
   @override
   Widget build(BuildContext context) {
     return Container(
       margin: const EdgeInsets.symmetric(horizontal: 16),
       padding: const EdgeInsets.all(14),
       decoration: BoxDecoration(
-          color: AppColors.white,
-          borderRadius: BorderRadius.circular(12)),
+          color: AppColors.white, borderRadius: BorderRadius.circular(12)),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.center,
         children: [
           const Text('AI Summary',
               textAlign: TextAlign.center,
-              style: TextStyle(
-                  fontWeight: FontWeight.bold, fontSize: 14)),
+              style: TextStyle(fontWeight: FontWeight.bold, fontSize: 14)),
           const SizedBox(height: 2),
-          const Text('Based on recent reviews',
+          const Text(
+              'Generated by Groq from review statistics and extracted keywords',
               textAlign: TextAlign.center,
-              style:
-                  TextStyle(color: AppColors.grey, fontSize: 11)),
+              style: TextStyle(color: AppColors.grey, fontSize: 11)),
           const SizedBox(height: 8),
           Text(
             _isLoading
                 ? 'Generating summary…'
                 : (_groqSummary != null
                     ? _groqSummary!
-                    : 'GROQ FAILED: $_error'),
+                    : 'AI summary is unavailable. Try again.'),
             textAlign: TextAlign.center,
             style: const TextStyle(fontSize: 13, color: AppColors.textDark),
           ),
-
-
+          if (_error != null)
+            TextButton(
+                onPressed: _loadGroqSummary,
+                child: const Text('Retry summary')),
         ],
       ),
     );
   }
 }
 
-class _TabBar extends StatelessWidget {
-  final List<String> tabs;
-  final int selected;
-  final ValueChanged<int> onTap;
-  const _TabBar(
-      {required this.tabs,
-      required this.selected,
-      required this.onTap});
-
-  @override
-  Widget build(BuildContext context) {
-    return Container(
-      margin: const EdgeInsets.symmetric(horizontal: 16),
-      padding: const EdgeInsets.all(4),
-      decoration: BoxDecoration(
-          color: AppColors.white,
-          borderRadius: BorderRadius.circular(30)),
-      child: Row(
-        children: List.generate(tabs.length, (i) {
-          final active = i == selected;
-          return Expanded(
-            child: GestureDetector(
-              onTap: () => onTap(i),
-              child: AnimatedContainer(
-                duration: const Duration(milliseconds: 200),
-                padding: const EdgeInsets.symmetric(vertical: 10),
-                decoration: BoxDecoration(
-                  color: active
-                      ? AppColors.white
-                      : Colors.transparent,
-                  borderRadius: BorderRadius.circular(26),
-                  boxShadow: active
-                      ? [
-                          BoxShadow(
-                              color: Colors.black.withOpacity(0.08),
-                              blurRadius: 4)
-                        ]
-                      : [],
-                ),
-                alignment: Alignment.center,
-                child: Text(tabs[i],
-                    style: TextStyle(
-                        fontSize: 12,
-                        fontWeight: active
-                            ? FontWeight.bold
-                            : FontWeight.normal,
-                        color: AppColors.textDark)),
-              ),
-            ),
-          );
-        }),
-      ),
-    );
-  }
-}
-
 class _ReviewsTab extends StatelessWidget {
-  final List<Review> reviews;
   const _ReviewsTab({required this.reviews});
+  final List<Review> reviews;
 
   @override
-  Widget build(BuildContext context) {
-    if (reviews.isEmpty) {
-      return const Padding(
-        padding: EdgeInsets.all(32),
-        child: Center(
-          child: Text(
-            'No reviews yet.\nThe summaries will appear after user make a review.',
-            textAlign: TextAlign.center,
-            style: TextStyle(color: AppColors.grey, fontSize: 14),
-          ),
-        ),
+  Widget build(BuildContext context) => Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 16),
+        child: reviews.isEmpty
+            ? const Text('No customer reviews yet.')
+            : Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+                for (final review in reviews)
+                  Padding(
+                      padding: const EdgeInsets.only(bottom: 10),
+                      child: ReviewCard(review: review, badgeInHeader: true)),
+              ]),
       );
-    }
-    return Column(
-      children: reviews.reversed.map((r) {
-        final isPos = r.sentiment.trim().toUpperCase() == 'POSITIVE';
-        final isNeg = r.sentiment.trim().toUpperCase() == 'NEGATIVE';
-        return Container(
-          margin: const EdgeInsets.fromLTRB(16, 0, 16, 10),
-          padding: const EdgeInsets.all(14),
-          decoration: BoxDecoration(
-              color: AppColors.white,
-              borderRadius: BorderRadius.circular(12),
-              border: Border.all(color: AppColors.lightGrey)),
-          child: Row(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Row(
-                      children: List.generate(
-                        5,
-                        (i) => Padding(
-                          padding: const EdgeInsets.only(right: 2),
-                          child: _starGlyph(
-                            i < r.stars,
-                            size: 17,
-                            color: const Color(0xFFFFC107),
-                          ),
-                        ),
-                      ),
-                    ),
-                    const SizedBox(height: 6),
-                    Text(r.text,
-                        style: const TextStyle(fontSize: 13)),
-                    const SizedBox(height: 4),
-                    Text('— ${r.customerName}',
-                        style: const TextStyle(
-                            fontSize: 11, color: AppColors.grey)),
-                  ],
-                ),
-              ),
-              const SizedBox(width: 10),
-              Container(
-                padding: const EdgeInsets.symmetric(
-                    horizontal: 12, vertical: 8),
-                alignment: Alignment.topRight,
-                decoration: BoxDecoration(
-                    color: AppColors.black,
-                    borderRadius: BorderRadius.circular(8)),
-                child: Text(r.sentiment,
-                    style: TextStyle(
-                        color: isPos
-                            ? AppColors.white
-                            : isNeg
-                                ? Colors.redAccent
-                                : Colors.orangeAccent,
-                        fontWeight: FontWeight.bold,
-                        fontSize: 11)),
-              ),
-            ],
-          ),
-        );
-      }).toList(),
-    );
-  }
 }
 
 class _MenuTab extends StatelessWidget {
@@ -1702,15 +1031,6 @@ class _MenuTab extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-
-      print("MENU TAB ITEMS = ${items.length}");
-
-  for (var item in items) {
-    print(
-      "DISPLAYING ${item.name} | imagePath=${item.imagePath}"
-    );
-  }
-
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
@@ -1738,15 +1058,13 @@ class _MenuTab extends StatelessWidget {
               child: Text(
                 'No menu items yet.\nTap "Add Menu Item" to get started.',
                 textAlign: TextAlign.center,
-                style:
-                    TextStyle(color: AppColors.grey, fontSize: 14),
+                style: TextStyle(color: AppColors.grey, fontSize: 14),
               ),
             ),
           )
         else
           ...items.map((item) => Container(
-                margin:
-                    const EdgeInsets.fromLTRB(16, 0, 16, 10),
+                margin: const EdgeInsets.fromLTRB(16, 0, 16, 10),
                 padding: const EdgeInsets.all(14),
                 decoration: BoxDecoration(
                     color: AppColors.white,
@@ -1755,83 +1073,49 @@ class _MenuTab extends StatelessWidget {
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     // Food image (bytes)
-                    ClipRRect(
+                    BytesImage(
+                      bytes: item.imageBytes,
+                      width: 70,
+                      height: 70,
                       borderRadius: BorderRadius.circular(8),
-                      child: item.imagePath != null &&
-                              item.imagePath!.isNotEmpty
-                          ? Image.network(
-                              "${getApiBaseUrl()}/uploads/${item.imagePath}",
-                              width: 70,
-                              height: 70,
-                              fit: BoxFit.cover,
-
-                              loadingBuilder: (context, child, loadingProgress) {
-                                print("LOADING IMAGE = ${item.imagePath}");
-                                return child;
-                              },
-
-                              errorBuilder: (context, error, stackTrace) {
-                                print("IMAGE ERROR = $error");
-
-                                return Container(
-                                  width: 70,
-                                  height: 70,
-                                  color: Colors.red,
-                                );
-                              },
-                            )
-                          : Container(
-                              width: 70,
-                              height: 70,
-                              color: Colors.grey.shade200,
-                              child: const Icon(Icons.restaurant),
-                            ),
                     ),
                     const SizedBox(width: 12),
                     Expanded(
                       child: Column(
-                        crossAxisAlignment:
-                            CrossAxisAlignment.start,
+                        crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
                           Row(children: [
                             Expanded(
                                 child: Text(item.name,
                                     style: const TextStyle(
-                                        fontWeight:
-                                            FontWeight.bold,
+                                        fontWeight: FontWeight.bold,
                                         fontSize: 13))),
                             GestureDetector(
                                 onTap: () => onEdit(item),
-                                child: const Icon(
-                                    Icons.edit_outlined,
-                                    size: 20,
-                                    color: AppColors.textDark)),
+                                child: const Icon(Icons.edit_outlined,
+                                    size: 20, color: AppColors.textDark)),
                             const SizedBox(width: 8),
                             GestureDetector(
                                 onTap: () => onDelete(item.id),
-                                child: const Icon(
-                                    Icons.delete_outline,
-                                    size: 20,
-                                    color: Colors.red)),
+                                child: const Icon(Icons.delete_outline,
+                                    size: 20, color: Colors.red)),
                           ]),
                           const SizedBox(height: 4),
                           Text(item.price,
                               style: const TextStyle(
-                                  fontWeight: FontWeight.bold,
-                                  fontSize: 13)),
+                                  fontWeight: FontWeight.bold, fontSize: 13)),
                           if (item.rating > 0)
                             Row(children: [
-                              _starGlyph(true, size: 14, color: const Color(0xFFFFC107)),
+                              _starGlyph(true,
+                                  size: 14, color: const Color(0xFFFFC107)),
                               const SizedBox(width: 3),
                               Text(item.rating.toStringAsFixed(1),
-                                  style: const TextStyle(
-                                      fontSize: 12)),
+                                  style: const TextStyle(fontSize: 12)),
                             ]),
                           const SizedBox(height: 4),
                           Text(item.description,
                               style: const TextStyle(
-                                  fontSize: 11,
-                                  color: AppColors.textMuted)),
+                                  fontSize: 11, color: AppColors.textMuted)),
                         ],
                       ),
                     ),
@@ -1859,22 +1143,27 @@ class _AnalyticsTab extends StatelessWidget {
     for (final r in reviews) {
       counts[r.stars] = (counts[r.stars] ?? 0) + 1;
     }
-    final maxCount =
-        counts.values.reduce((a, b) => a > b ? a : b).toDouble();
+    final maxCount = counts.values.reduce((a, b) => a > b ? a : b).toDouble();
 
     return Container(
       margin: const EdgeInsets.symmetric(horizontal: 16),
       padding: const EdgeInsets.all(16),
       decoration: BoxDecoration(
-          color: AppColors.white,
-          borderRadius: BorderRadius.circular(12)),
+          color: AppColors.white, borderRadius: BorderRadius.circular(12)),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           // ── FREE: Rating Distribution ──────────────────────────────
+          if (isPremium)
+            _AISummaryCard(reviews: reviews)
+          else
+            _LockedAnalyticsPreview(
+              title: 'AI Summary',
+              onUnlock: onUpgrade,
+            ),
+          const SizedBox(height: 20),
           const Text('Rating Distribution',
-              style: TextStyle(
-                  fontWeight: FontWeight.bold, fontSize: 14)),
+              style: TextStyle(fontWeight: FontWeight.bold, fontSize: 14)),
           const SizedBox(height: 16),
           if (reviews.isEmpty)
             const Center(
@@ -1890,32 +1179,26 @@ class _AnalyticsTab extends StatelessWidget {
                 crossAxisAlignment: CrossAxisAlignment.end,
                 children: [5, 4, 3, 2, 1].map((star) {
                   final count = counts[star] ?? 0;
-                  final frac =
-                      maxCount > 0 ? count / maxCount : 0.0;
+                  final frac = maxCount > 0 ? count / maxCount : 0.0;
                   return Expanded(
                     child: Column(
                       mainAxisAlignment: MainAxisAlignment.end,
                       children: [
-                        Text('$count',
-                            style: const TextStyle(fontSize: 10)),
+                        Text('$count', style: const TextStyle(fontSize: 10)),
                         const SizedBox(height: 4),
                         Flexible(
                           child: FractionallySizedBox(
-                            heightFactor: frac == 0 ? 0.02 : frac,
+                            heightFactor: frac,
                             child: Container(
-                              margin:
-                                  const EdgeInsets.symmetric(
-                                      horizontal: 4),
+                              margin: const EdgeInsets.symmetric(horizontal: 4),
                               decoration: BoxDecoration(
                                   color: const Color(0xFFFFC107),
-                                  borderRadius:
-                                      BorderRadius.circular(4)),
+                                  borderRadius: BorderRadius.circular(4)),
                             ),
                           ),
                         ),
                         const SizedBox(height: 6),
-                        Text('$star★',
-                            style: const TextStyle(fontSize: 10)),
+                        Text('$star★', style: const TextStyle(fontSize: 10)),
                       ],
                     ),
                   );
@@ -1924,27 +1207,27 @@ class _AnalyticsTab extends StatelessWidget {
             ),
 
           const SizedBox(height: 24),
-
-          // ── PREMIUM SECTION (always shown after Rating Distribution) ──
+          SentimentOverview(reviews: reviews, showBreakdown: true),
+          const SizedBox(height: 18),
           if (isPremium)
             _buildPremiumAnalytics()
-          else
-            _buildPremiumPaywall(context),
+          else ...[
+            _LockedAnalyticsPreview(
+                title: 'Sentiment Word Cloud', onUnlock: onUpgrade),
+            const SizedBox(height: 12),
+            _LockedAnalyticsPreview(
+                title: 'AI recommendations', onUnlock: onUpgrade),
+          ],
         ],
       ),
     );
   }
 
   Widget _buildPremiumAnalytics() {
-    final positiveCount =
-        reviews.where((r) => r.sentiment.trim().toUpperCase() == 'POSITIVE').length;
-    final negativeCount =
-        reviews.where((r) => r.sentiment.trim().toUpperCase() == 'NEGATIVE').length;
-
     const premiumText = Color(0xFF1A1A2E);
     const premiumGold = Color(0xFFFFC107);
 
-    Widget _featureTitle(String title) {
+    Widget featureTitle(String title) {
       return Padding(
         padding: const EdgeInsets.only(bottom: 10),
         child: Text(
@@ -1961,71 +1244,9 @@ class _AnalyticsTab extends StatelessWidget {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        _featureTitle('Sentiment Distribution'),
-        if (reviews.isEmpty)
-          const Center(
-            child: Padding(
-              padding: EdgeInsets.all(16),
-              child: Text('No data yet.',
-                  style: TextStyle(color: AppColors.grey)),
-            ),
-          )
-        else
-          Column(
-            children: [
-              Center(
-                child: SizedBox(
-                  width: 220,
-                  height: 220,
-                  child: CustomPaint(
-                    painter: _SentimentPiePainter(
-                      positiveCount: positiveCount,
-                      negativeCount: negativeCount,
-                    ),
-                  ),
-                ),
-              ),
-              const SizedBox(height: 18),
-              Row(
-                mainAxisAlignment: MainAxisAlignment.center,
-                children: [
-                  Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      Container(width: 14, height: 14, color: Colors.green),
-                      const SizedBox(width: 8),
-                      Text('Positive',
-                          style: TextStyle(
-                            fontWeight: FontWeight.bold,
-                            fontSize: 14,
-                            color: premiumText,
-                          )),
-                    ],
-                  ),
-                  const SizedBox(width: 24),
-                  Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      Container(width: 14, height: 14, color: Colors.red),
-                      const SizedBox(width: 8),
-                      Text('Negative',
-                          style: TextStyle(
-                            fontWeight: FontWeight.bold,
-                            fontSize: 14,
-                            color: premiumText,
-                          )),
-                    ],
-                  ),
-                ],
-              ),
-            ],
-          ),
-
-        const SizedBox(height: 18),
-
-        _featureTitle('Sentiment Word Cloud'),
+        featureTitle('Sentiment Word Cloud'),
         const Text(
-          'AI-classified review keywords with larger terms reflecting more frequent mentions.',
+          'Terms extracted from reviews and grouped by their sentiment labels. Larger terms appear in more reviews.',
           style: TextStyle(
             fontSize: 12.5,
             color: AppColors.textMuted,
@@ -2034,367 +1255,92 @@ class _AnalyticsTab extends StatelessWidget {
         ),
         const SizedBox(height: 10),
         SentimentWordCloud(
-          positiveWords: reviews.isEmpty ? const [] : _buildWordCloud(reviews, 'POSITIVE', 12),
-          negativeWords: reviews.isEmpty ? const [] : _buildWordCloud(reviews, 'NEGATIVE', 12),
+          positiveWords: reviews.isEmpty
+              ? const []
+              : _buildWordCloud(reviews, 'POSITIVE', 12),
+          negativeWords: reviews.isEmpty
+              ? const []
+              : _buildWordCloud(reviews, 'NEGATIVE', 12),
         ),
-
         const SizedBox(height: 18),
-
-        _featureTitle('AI Recommendations'),
-        const Text(
-          'AI-generated actionable insights based on customer review sentiment.',
-          style: TextStyle(
-            fontSize: 12.5,
-            color: AppColors.textMuted,
-            height: 1.35,
-          ),
-        ),
-        const SizedBox(height: 10),
         _AISuggestionsCard(reviews: reviews),
-
         const SizedBox(height: 18),
-
-        Container(height: 1, width: double.infinity, color: premiumGold.withOpacity(0.35)),
+        Container(
+            height: 1,
+            width: double.infinity,
+            color: premiumGold.withValues(alpha: 0.35)),
       ],
     );
   }
+}
 
+class _LockedAnalyticsPreview extends StatelessWidget {
+  const _LockedAnalyticsPreview({required this.title, required this.onUnlock});
 
+  final String title;
+  final VoidCallback onUnlock;
 
-
-  Widget _buildPremiumPaywall(BuildContext context) {
-    return Container(
-      width: double.infinity,
-      padding: const EdgeInsets.all(28),
-      decoration: BoxDecoration(
-        color: AppColors.white,
-        borderRadius: BorderRadius.circular(20),
-        boxShadow: [
-          BoxShadow(
-            color: Colors.black.withOpacity(0.06),
-            blurRadius: 16,
-            offset: const Offset(0, 4),
-          ),
-        ],
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.center,
-        children: [
-          // Premium Badge
-          Container(
-            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 6),
-            decoration: BoxDecoration(
-              gradient: const LinearGradient(
-                colors: [Color(0xFFFFC107), Color(0xFFFFD54F)],
-              ),
-              borderRadius: BorderRadius.circular(20),
-            ),
-            child: const Text(
-              'PREMIUM',
-              style: TextStyle(
-                color: Colors.white,
-                fontWeight: FontWeight.bold,
-                fontSize: 11,
-                letterSpacing: 1.5,
-              ),
-            ),
-          ),
-          const SizedBox(height: 20),
-
-          // Lock Icon
-          Container(
-            width: 56,
-            height: 56,
-            decoration: BoxDecoration(
-              color: const Color(0xFFFFC107).withOpacity(0.12),
-              borderRadius: BorderRadius.circular(16),
-            ),
-            child: const Icon(
-              Icons.lock_outline,
-              size: 28,
-              color: Color(0xFFFFC107),
-            ),
-          ),
-          const SizedBox(height: 20),
-
-          // Title
-          const Text(
-            'Premium Analytics',
-            style: TextStyle(
-              fontWeight: FontWeight.bold,
-              fontSize: 20,
-              color: Color(0xFF1A1A2E),
-            ),
-          ),
-          const SizedBox(height: 8),
-
-          // Subtitle
-          const Text(
-            'Unlock advanced customer insights and AI-powered analytics.',
-            textAlign: TextAlign.center,
-            style: TextStyle(
-              fontSize: 13,
-              color: Color(0xFF6B7280),
-              height: 1.4,
-            ),
-          ),
-          const SizedBox(height: 24),
-
-          // Divider
-          Container(height: 1, color: const Color(0xFFF3F4F6)),
-          const SizedBox(height: 20),
-
-          // Feature List
-          ..._buildPaywallFeatures().map((f) => Padding(
-            padding: const EdgeInsets.only(bottom: 14),
-            child: Row(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Container(
-                  width: 22,
-                  height: 22,
-                  decoration: BoxDecoration(
-                    color: const Color(0xFFFFC107).withOpacity(0.15),
-                    borderRadius: BorderRadius.circular(6),
-                  ),
-                  child: const Icon(Icons.check, size: 14, color: Color(0xFFFFC107)),
-                ),
-                const SizedBox(width: 12),
-                Expanded(
-                  child: Text(
-                    f,
-                    style: const TextStyle(
-                      fontSize: 14,
-                      color: Color(0xFF374151),
-                      height: 1.3,
+  @override
+  Widget build(BuildContext context) => SizedBox(
+        width: double.infinity,
+        child: Card(
+          color: AppColors.backgroundGrey,
+          clipBehavior: Clip.antiAlias,
+          child: Stack(
+            alignment: Alignment.center,
+            children: [
+              Positioned.fill(
+                child: ExcludeSemantics(
+                  child: IgnorePointer(
+                    child: ImageFiltered(
+                      imageFilter: ImageFilter.blur(sigmaX: 5, sigmaY: 5),
+                      child: Padding(
+                        padding: const EdgeInsets.all(16),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          mainAxisAlignment: MainAxisAlignment.spaceEvenly,
+                          children: [
+                            for (final width in [.94, .76, .88, .63, .91])
+                              FractionallySizedBox(
+                                widthFactor: width,
+                                child: Container(
+                                  height: 12,
+                                  decoration: BoxDecoration(
+                                    color: AppColors.secondary
+                                        .withValues(alpha: .38),
+                                    borderRadius: BorderRadius.circular(8),
+                                  ),
+                                ),
+                              ),
+                          ],
+                        ),
+                      ),
                     ),
                   ),
                 ),
-              ],
-            ),
-          )),
-
-          const SizedBox(height: 8),
-
-          // Preview Locked Section
-          Container(
-            width: double.infinity,
-            padding: const EdgeInsets.all(16),
-            decoration: BoxDecoration(
-              color: const Color(0xFFF9FAFB),
-              borderRadius: BorderRadius.circular(14),
-              border: Border.all(color: const Color(0xFFE5E7EB)),
-            ),
-            child: Row(
-              mainAxisAlignment: MainAxisAlignment.spaceEvenly,
-              children: [
-                // Faded pie chart preview
-                Opacity(
-                  opacity: 0.4,
-                  child: Column(
-                    children: [
-                      SizedBox(
-                        width: 48,
-                        height: 48,
-                        child: CustomPaint(
-                          painter: _MiniPiePainter(),
-                        ),
-                      ),
-                      const SizedBox(height: 6),
-                      const Text('Sentiment',
-                          style: TextStyle(fontSize: 10, color: Color(0xFF9CA3AF))),
-                    ],
-                  ),
-                ),
-                // Faded word cloud preview
-                Opacity(
-                  opacity: 0.4,
-                  child: Column(
-                    children: [
-                      Container(
-                        width: 48,
-                        height: 48,
-                        alignment: Alignment.center,
-                        decoration: BoxDecoration(
-                          color: const Color(0xFFE5E7EB),
-                          borderRadius: BorderRadius.circular(12),
-                        ),
-                        child: Wrap(
-                          spacing: 2,
-                          runSpacing: 2,
-                          children: 'sedap fresh friendly'
-                              .split(' ')
-                              .map((w) => Text(w,
-                                  style: TextStyle(
-                                      fontSize: w == 'fresh' ? 10 : 7,
-                                      color: const Color(0xFF9CA3AF),
-                                      fontWeight: FontWeight.w500)))
-                              .toList(),
-                        ),
-                      ),
-                      const SizedBox(height: 6),
-                      const Text('Word Cloud',
-                          style: TextStyle(fontSize: 10, color: Color(0xFF9CA3AF))),
-                    ],
-                  ),
-                ),
-                // Lock indicator
-                Opacity(
-                  opacity: 0.4,
-                  child: Column(
-                    children: [
-                      Container(
-                        width: 48,
-                        height: 48,
-                        decoration: BoxDecoration(
-                          color: const Color(0xFFE5E7EB),
-                          borderRadius: BorderRadius.circular(12),
-                        ),
-                        child: const Icon(Icons.auto_awesome, size: 22, color: Color(0xFF9CA3AF)),
-                      ),
-                      const SizedBox(height: 6),
-                      const Text('AI Insights',
-                          style: TextStyle(fontSize: 10, color: Color(0xFF9CA3AF))),
-                    ],
-                  ),
-                ),
-              ],
-            ),
-          ),
-          const SizedBox(height: 6),
-          const Text(
-            'Preview Locked',
-            style: TextStyle(
-              fontSize: 11,
-              color: Color(0xFFD1D5DB),
-              fontStyle: FontStyle.italic,
-            ),
-          ),
-          const SizedBox(height: 24),
-
-          // Upgrade Button with gradient
-          SizedBox(
-            width: double.infinity,
-            child: ElevatedButton(
-              onPressed: () {
-                showDialog(
-                  context: context,
-                  builder: (ctx) => AlertDialog(
-                    title: const Text('Unlock Premium Analytics?'),
-                    content: const Text(
-                      'Subscribe to access AI Summary, Sentiment Distribution, Word Cloud, AI Recommendations, and Review Insights.',
-                    ),
-                    actions: [
-                      TextButton(
-                        onPressed: () => Navigator.of(ctx).pop(),
-                        child: const Text('Cancel'),
-                      ),
-                      ElevatedButton(
-                        onPressed: () {
-                          Navigator.of(ctx).pop();
-                          onUpgrade();
-                          ScaffoldMessenger.of(context).showSnackBar(
-                            const SnackBar(
-                              content: Text('Premium Analytics unlocked!'),
-                            ),
-                          );
-                        },
-                        style: ElevatedButton.styleFrom(
-                          backgroundColor: AppColors.black,
-                          foregroundColor: AppColors.white,
-                          shape: RoundedRectangleBorder(
-                            borderRadius: BorderRadius.circular(8),
-                          ),
-                        ),
-                        child: const Text('Subscribe'),
-                      ),
-                    ],
-                  ),
-                );
-              },
-              style: ElevatedButton.styleFrom(
-                backgroundColor: const Color(0xFFFFC107),
-                foregroundColor: Colors.white,
-                elevation: 0,
-                padding: const EdgeInsets.symmetric(vertical: 14),
-                shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(14),
-                ),
-                shadowColor: const Color(0xFFFFC107).withOpacity(0.3),
               ),
-              child: Container(
-                decoration: BoxDecoration(
-                  borderRadius: BorderRadius.circular(14),
-                  gradient: const LinearGradient(
-                    colors: [Color(0xFFFFC107), Color(0xFFFFD54F)],
-                  ),
-                ),
-                padding: const EdgeInsets.symmetric(vertical: 2),
-                child: const Row(
-                  mainAxisAlignment: MainAxisAlignment.center,
+              Padding(
+                padding: const EdgeInsets.all(24),
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
                   children: [
-                    Icon(Icons.stars_rounded, size: 18),
-                    SizedBox(width: 8),
-                    Text(
-                      'Upgrade to Premium',
-                      style: TextStyle(
-                        fontWeight: FontWeight.bold,
-                        fontSize: 15,
-                      ),
+                    Text(title,
+                        textAlign: TextAlign.center,
+                        style: Theme.of(context).textTheme.titleLarge),
+                    const SizedBox(height: 10),
+                    FilledButton.icon(
+                      onPressed: onUnlock,
+                      icon: const Icon(Icons.lock_outline, size: 18),
+                      label: const Text('Unlock premium analytics',
+                          textAlign: TextAlign.center),
                     ),
                   ],
                 ),
               ),
-            ),
+            ],
           ),
-        ],
-      ),
-    );
-  }
-
-  List<String> _buildPaywallFeatures() {
-    return const [
-      'Sentiment Distribution',
-      'Sentiment Word Cloud',
-      'AI Recommendations',
-      'Aspect-Based Review Analysis',
-      'Customer Feedback Trends',
-    ];
-  }
-}
-
-class _MiniPiePainter extends CustomPainter {
-  @override
-  void paint(Canvas canvas, Size size) {
-    final center = Offset(size.width / 2, size.height / 2);
-    final radius = math.min(size.width, size.height) / 2;
-    final paint = Paint()..style = PaintingStyle.fill;
-
-    // Draw a simple mini pie chart (60% green, 40% red)
-    paint.color = const Color(0xFF4CAF50);
-    canvas.drawArc(
-      Rect.fromCircle(center: center, radius: radius),
-      -math.pi / 2,
-      2.16 * math.pi * 0.6,
-      true,
-      paint,
-    );
-    paint.color = const Color(0xFFE53935);
-    canvas.drawArc(
-      Rect.fromCircle(center: center, radius: radius),
-      -math.pi / 2 + 2.16 * math.pi * 0.6,
-      2.16 * math.pi * 0.4,
-      true,
-      paint,
-    );
-    paint.color = const Color(0xFFE0E0E0);
-    paint.style = PaintingStyle.stroke;
-    paint.strokeWidth = 1;
-    canvas.drawCircle(center, radius, paint);
-  }
-
-  @override
-  bool shouldRepaint(covariant CustomPainter oldDelegate) => false;
+        ),
+      );
 }
 
 class _AISuggestionsCard extends StatefulWidget {
@@ -2409,30 +1355,6 @@ class _AISuggestionsCardState extends State<_AISuggestionsCard> {
   bool _isLoading = false;
   Map<String, List<String>>? _suggestions;
   String? _error;
-
-  List<String> _topKeywords(List<Review> reviews, String sentiment, {int limit = 8}) {
-    if (reviews.isEmpty) return const [];
-    final tokenRegex = RegExp(r"[a-zA-Z]+");
-    final freq = <String, int>{};
-    for (final review in reviews) {
-      if (review.sentiment.trim().toUpperCase() != sentiment.trim().toUpperCase()) continue;
-      final text = review.text.toLowerCase();
-      final tokens = tokenRegex
-          .allMatches(text)
-          .map((m) => (m.group(0) ?? '').trim())
-          .where((w) => w.isNotEmpty)
-          .where((w) => w.length >= 3)
-          .where((w) => !_sentimentStopWords.contains(w))
-          .toList();
-      final uniqueTokens = tokens.toSet();
-      for (final w in uniqueTokens) {
-        freq[w] = (freq[w] ?? 0) + 1;
-      }
-    }
-    if (freq.isEmpty) return const [];
-    final sorted = freq.entries.toList()..sort((a, b) => b.value.compareTo(a.value));
-    return sorted.take(limit).map((e) => e.key).toList();
-  }
 
   @override
   void initState() {
@@ -2452,7 +1374,10 @@ class _AISuggestionsCardState extends State<_AISuggestionsCard> {
     }
   }
 
+  int _request = 0;
+
   Future<void> _loadSuggestions() async {
+    final request = ++_request;
     if (widget.reviews.isEmpty) {
       setState(() {
         _suggestions = null;
@@ -2468,13 +1393,22 @@ class _AISuggestionsCardState extends State<_AISuggestionsCard> {
     });
 
     try {
-      final pos = widget.reviews.where((r) => r.sentiment.trim().toUpperCase() == 'POSITIVE').length;
-      final neg = widget.reviews.where((r) => r.sentiment.trim().toUpperCase() == 'NEGATIVE').length;
+      final pos = widget.reviews
+          .where((r) => r.sentiment.trim().toUpperCase() == 'POSITIVE')
+          .length;
+      final neg = widget.reviews
+          .where((r) => r.sentiment.trim().toUpperCase() == 'NEGATIVE')
+          .length;
       final total = widget.reviews.length;
-      final avg = widget.reviews.map((r) => r.stars).reduce((a, b) => a + b) / total;
+      final avg =
+          widget.reviews.map((r) => r.stars).reduce((a, b) => a + b) / total;
 
-      final posKeywords = _topKeywords(widget.reviews, 'POSITIVE', limit: 8);
-      final negKeywords = _topKeywords(widget.reviews, 'NEGATIVE', limit: 8);
+      final posKeywords = _buildWordCloud(widget.reviews, 'POSITIVE', 8)
+          .map((entry) => entry.word)
+          .toList();
+      final negKeywords = _buildWordCloud(widget.reviews, 'NEGATIVE', 8)
+          .map((entry) => entry.word)
+          .toList();
 
       final body = {
         'totalReviews': total,
@@ -2488,27 +1422,48 @@ class _AISuggestionsCardState extends State<_AISuggestionsCard> {
       final flaskBaseUrl = getApiBaseUrl();
       final uri = Uri.parse('$flaskBaseUrl/groq/suggestions');
 
-      final resp = await http.post(
-        uri,
-        headers: {'Content-Type': 'application/json'},
-        body: jsonEncode(body),
-      );
+      final resp = await http
+          .post(
+            uri,
+            headers: {'Content-Type': 'application/json'},
+            body: jsonEncode(body),
+          )
+          .timeout(const Duration(seconds: 25));
 
       if (resp.statusCode != 200) {
-        throw Exception('Groq suggestions request failed: ${resp.statusCode}');
+        String? serverMessage;
+        try {
+          final errorBody = jsonDecode(resp.body);
+          if (errorBody is Map && errorBody['error'] is String) {
+            serverMessage = errorBody['error'] as String;
+          }
+        } on FormatException {
+          // Non-JSON error responses still report the HTTP status below.
+        }
+        final statusMessage =
+            'Groq suggestions request failed: ${resp.statusCode}';
+        throw Exception(serverMessage == null
+            ? statusMessage
+            : '$statusMessage ($serverMessage)');
       }
 
       final decoded = jsonDecode(resp.body);
       final suggestions = decoded['suggestions'];
       if (suggestions is Map) {
         final parsed = <String, List<String>>{};
-        for (final key in ['Strengths', 'Areas to Improve', 'Recommended Actions']) {
+        for (final key in [
+          'Strengths',
+          'Areas to Improve',
+          'Recommended Actions'
+        ]) {
           if (suggestions[key] is List) {
-            parsed[key] = (suggestions[key] as List).map((e) => e.toString()).toList();
+            parsed[key] =
+                (suggestions[key] as List).map((e) => e.toString()).toList();
           } else {
             parsed[key] = [];
           }
         }
+        if (!mounted || request != _request) return;
         setState(() {
           _suggestions = parsed;
           _isLoading = false;
@@ -2518,6 +1473,7 @@ class _AISuggestionsCardState extends State<_AISuggestionsCard> {
         throw Exception('Invalid suggestions response format');
       }
     } catch (e) {
+      if (!mounted || request != _request) return;
       setState(() {
         _error = e.toString();
         _suggestions = null;
@@ -2528,148 +1484,73 @@ class _AISuggestionsCardState extends State<_AISuggestionsCard> {
 
   @override
   Widget build(BuildContext context) {
-    if (_isLoading) {
-      return Container(
-        padding: const EdgeInsets.all(16),
-        decoration: BoxDecoration(
-          color: const Color(0xFFF8F9FA),
-          borderRadius: BorderRadius.circular(12),
-          border: Border.all(color: const Color(0xFFE0E0E0)),
-        ),
-        child: const Row(
-          children: [
-            SizedBox(
-              width: 18, height: 18,
-              child: CircularProgressIndicator(strokeWidth: 2, color: Color(0xFF6B7FA3)),
-            ),
-            SizedBox(width: 10),
-            Text('Generating AI suggestions…',
-                style: TextStyle(fontSize: 13, color: AppColors.textMuted)),
-          ],
-        ),
-      );
-    }
-
-    if (_error != null) {
-      return Container(
-        padding: const EdgeInsets.all(16),
-        decoration: BoxDecoration(
-          color: const Color(0xFFFFF3E0),
-          borderRadius: BorderRadius.circular(12),
-          border: Border.all(color: const Color(0xFFFFCC80)),
-        ),
-        child: Row(
-          children: [
-            const Icon(Icons.error_outline, color: Color(0xFFE65100), size: 20),
-            const SizedBox(width: 10),
-            Expanded(
-              child: Text('GROQ FAILED: $_error',
-                  style: const TextStyle(fontSize: 12, color: Color(0xFFE65100))),
-            ),
-          ],
-        ),
-      );
-    }
-
-    if (_suggestions == null) {
-      return Container(
-        padding: const EdgeInsets.all(16),
-        decoration: BoxDecoration(
-          color: const Color(0xFFF8F9FA),
-          borderRadius: BorderRadius.circular(12),
-          border: Border.all(color: const Color(0xFFE0E0E0)),
-        ),
-        child: const Row(
-          children: [
-            Icon(Icons.lightbulb_outline, color: Color(0xFF6B7FA3), size: 20),
-            SizedBox(width: 10),
-            Expanded(
-              child: Text('No reviews yet. AI suggestions will appear once customers submit reviews.',
-                  style: TextStyle(fontSize: 13, color: AppColors.textMuted)),
-            ),
-          ],
-        ),
-      );
-    }
-
-    final sectionConfig = <String, Map<String, dynamic>>{
-      'Strengths': {
-        'icon': Icons.check_circle_outline,
-        'color': const Color(0xFF2E7D32),
-        'bgColor': const Color(0xFFE8F5E9),
-        'borderColor': const Color(0xFFA5D6A7),
-      },
-      'Areas to Improve': {
-        'icon': Icons.warning_amber_outlined,
-        'color': const Color(0xFFE65100),
-        'bgColor': const Color(0xFFFFF3E0),
-        'borderColor': const Color(0xFFFFCC80),
-      },
-      'Recommended Actions': {
-        'icon': Icons.lightbulb_outline,
-        'color': const Color(0xFF1565C0),
-        'bgColor': const Color(0xFFE3F2FD),
-        'borderColor': const Color(0xFF90CAF9),
-      },
-    };
-
-    return Container(
-      padding: const EdgeInsets.all(16),
-      decoration: BoxDecoration(
-        color: const Color(0xFFF8F9FA),
-        borderRadius: BorderRadius.circular(12),
-        border: Border.all(color: const Color(0xFFE0E0E0)),
+    final theme = Theme.of(context);
+    final suggestions = _suggestions ?? const <String, List<String>>{};
+    const sections = [
+      (
+        'Recommended Actions',
+        'Next steps',
+        Icons.arrow_outward,
+        AppColors.primary
       ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: _suggestions!.keys.map((sectionTitle) {
-          final items = _suggestions![sectionTitle] ?? [];
-          if (items.isEmpty) return const SizedBox.shrink();
-          final config = sectionConfig[sectionTitle]!;
+      (
+        'Areas to Improve',
+        'Needs attention',
+        Icons.flag_outlined,
+        AppColors.negative
+      ),
+      (
+        'Strengths',
+        'What works',
+        Icons.check_circle_outline,
+        AppColors.positive
+      ),
+    ];
+    final hasSuggestions = suggestions.values.any((items) => items.isNotEmpty);
 
-          return Padding(
-            padding: const EdgeInsets.only(bottom: 12),
-            child: Container(
-              padding: const EdgeInsets.all(12),
-              decoration: BoxDecoration(
-                color: config['bgColor'] as Color,
-                borderRadius: BorderRadius.circular(10),
-                border: Border.all(color: config['borderColor'] as Color, width: 1),
-              ),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Row(
-                    children: [
-                      Icon(config['icon'] as IconData, size: 16, color: config['color'] as Color),
-                      const SizedBox(width: 6),
-                      Text(sectionTitle,
-                          style: TextStyle(
-                            fontWeight: FontWeight.bold,
-                            fontSize: 13,
-                            color: config['color'] as Color,
-                          )),
-                    ],
-                  ),
-                  const SizedBox(height: 6),
-                  ...items.map((item) => Padding(
-                    padding: const EdgeInsets.only(bottom: 3),
-                    child: Row(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        const Text('• ', style: TextStyle(fontSize: 12, height: 1.4)),
-                        Expanded(
-                          child: Text(item,
-                              style: const TextStyle(fontSize: 12, color: AppColors.textDark, height: 1.4)),
-                        ),
-                      ],
-                    ),
+    return Card(
+      child: Padding(
+        padding: const EdgeInsets.all(18),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Text('AI recommendations', style: theme.textTheme.titleLarge),
+            const SizedBox(height: 4),
+            const Text('Generated from customer review feedback',
+                style: TextStyle(color: AppColors.textMuted)),
+            const SizedBox(height: 14),
+            if (_isLoading)
+              const LinearProgressIndicator(
+                  semanticsLabel: 'Loading recommendations')
+            else if (_error != null) ...[
+              const Text('Recommendations are unavailable.'),
+              Align(
+                  alignment: Alignment.centerLeft,
+                  child: TextButton(
+                    onPressed: _loadSuggestions,
+                    child: const Text('Try again'),
                   )),
+            ] else if (!hasSuggestions)
+              const Text(
+                  'Recommendations will appear when feedback is available.')
+            else
+              for (final (key, title, icon, color) in sections)
+                if (suggestions[key]?.isNotEmpty ?? false) ...[
+                  const Divider(height: 24),
+                  Row(children: [
+                    Icon(icon, size: 20, color: color),
+                    const SizedBox(width: 8),
+                    Expanded(
+                        child: Text(title, style: theme.textTheme.titleMedium)),
+                  ]),
+                  for (final item in suggestions[key]!)
+                    Padding(
+                      padding: const EdgeInsets.only(top: 8, left: 28),
+                      child: Text(item),
+                    ),
                 ],
-              ),
-            ),
-          );
-        }).toList(),
+          ],
+        ),
       ),
     );
   }
@@ -2722,7 +1603,6 @@ class _AspectReviewSheetState extends State<_AspectReviewSheet> {
   @override
   Widget build(BuildContext context) {
     final displayed = _filteredReviews;
-    final displayedCount = displayed.length;
 
     return DraggableScrollableSheet(
       expand: false,
@@ -2746,7 +1626,7 @@ class _AspectReviewSheetState extends State<_AspectReviewSheet> {
                     width: 40,
                     height: 4,
                     decoration: BoxDecoration(
-                      color: Color(0xFFD0D0D0),
+                      color: const Color(0xFFD0D0D0),
                       borderRadius: BorderRadius.circular(2),
                     ),
                   ),
@@ -2814,10 +1694,10 @@ class _AspectReviewSheetState extends State<_AspectReviewSheet> {
 
               // ── Review list ─────────────────────────────────────────
               if (displayed.isEmpty)
-                Expanded(
+                const Expanded(
                   child: Center(
                     child: Padding(
-                      padding: const EdgeInsets.all(32),
+                      padding: EdgeInsets.all(32),
                       child: Column(
                         mainAxisSize: MainAxisSize.min,
                         children: [
@@ -2842,7 +1722,8 @@ class _AspectReviewSheetState extends State<_AspectReviewSheet> {
                     itemCount: displayed.length,
                     itemBuilder: (ctx, i) {
                       final r = displayed[i];
-                      final isPos = r.sentiment.trim().toUpperCase() == 'POSITIVE';
+                      final isPos =
+                          r.sentiment.trim().toUpperCase() == 'POSITIVE';
                       return Container(
                         margin: const EdgeInsets.only(bottom: 12),
                         padding: const EdgeInsets.all(14),
@@ -2949,7 +1830,12 @@ class _AspectReviewSheetState extends State<_AspectReviewSheet> {
           color: isActive ? activeColor : const Color(0xFFF3F4F6),
           borderRadius: BorderRadius.circular(20),
           boxShadow: isActive
-              ? [BoxShadow(color: activeColor.withOpacity(0.3), blurRadius: 4, offset: const Offset(0, 2))]
+              ? [
+                  BoxShadow(
+                      color: activeColor.withValues(alpha: 0.3),
+                      blurRadius: 4,
+                      offset: const Offset(0, 2))
+                ]
               : [],
         ),
         child: Text(
@@ -2962,116 +1848,5 @@ class _AspectReviewSheetState extends State<_AspectReviewSheet> {
         ),
       ),
     );
-  }
-}
-
-class _SentimentPiePainter extends CustomPainter {
-  final int positiveCount;
-  final int negativeCount;
-
-  _SentimentPiePainter({
-    required this.positiveCount,
-    required this.negativeCount,
-  });
-
-  @override
-  void paint(Canvas canvas, Size size) {
-    final center = Offset(size.width / 2, size.height / 2);
-    final radius = math.min(size.width, size.height) / 2;
-    final total = positiveCount + negativeCount;
-    final paint = Paint()..style = PaintingStyle.fill;
-
-    if (total == 0) {
-      paint.color = AppColors.lightGrey;
-      canvas.drawCircle(center, radius, paint);
-      final textSpan = TextSpan(
-        text: '0%',
-        style: const TextStyle(
-          color: Colors.white,
-          fontWeight: FontWeight.bold,
-          fontSize: 18,
-        ),
-      );
-      final tp = TextPainter(
-        text: textSpan,
-        textAlign: TextAlign.center,
-        textDirection: TextDirection.ltr,
-      );
-      tp.layout();
-      tp.paint(canvas, Offset(center.dx - tp.width / 2, center.dy - tp.height / 2));
-      return;
-    }
-
-    final positiveAngle = (positiveCount / total) * 2 * math.pi;
-    final negativeAngle = (negativeCount / total) * 2 * math.pi;
-    final startAngle = -math.pi / 2;
-
-    paint.color = Colors.green;
-    canvas.drawArc(
-      Rect.fromCircle(center: center, radius: radius),
-      startAngle,
-      positiveAngle,
-      true,
-      paint,
-    );
-
-    paint.color = Colors.red;
-    canvas.drawArc(
-      Rect.fromCircle(center: center, radius: radius),
-      startAngle + positiveAngle,
-      negativeAngle,
-      true,
-      paint,
-    );
-
-    final positivePct = positiveCount / total * 100;
-    final negativePct = negativeCount / total * 100;
-
-    void drawLabel(double angle, String label) {
-      final labelRadius = radius * 0.55;
-      final offset = Offset(
-        center.dx + labelRadius * math.cos(angle),
-        center.dy + labelRadius * math.sin(angle),
-      );
-      final textSpan = TextSpan(
-        text: label,
-        style: const TextStyle(
-          color: Colors.white,
-          fontWeight: FontWeight.bold,
-          fontSize: 14,
-        ),
-      );
-      final tp = TextPainter(
-        text: textSpan,
-        textAlign: TextAlign.center,
-        textDirection: TextDirection.ltr,
-      );
-      tp.layout();
-      tp.paint(canvas, Offset(offset.dx - tp.width / 2, offset.dy - tp.height / 2));
-    }
-
-    if (positiveCount > 0) {
-      drawLabel(startAngle + positiveAngle / 2,
-          '${positivePct.toStringAsFixed(1)}%');
-    }
-    if (negativeCount > 0) {
-      drawLabel(startAngle + positiveAngle + negativeAngle / 2,
-          '${negativePct.toStringAsFixed(1)}%');
-    }
-
-    canvas.drawCircle(
-      center,
-      radius,
-      Paint()
-        ..color = AppColors.lightGrey
-        ..style = PaintingStyle.stroke
-        ..strokeWidth = 2,
-    );
-  }
-
-  @override
-  bool shouldRepaint(covariant _SentimentPiePainter oldDelegate) {
-    return oldDelegate.positiveCount != positiveCount ||
-        oldDelegate.negativeCount != negativeCount;
   }
 }

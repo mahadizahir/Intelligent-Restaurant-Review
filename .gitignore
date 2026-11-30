@@ -46,3 +46,5 @@ app.*.map.json
 /android/app/release
 
 Project_Backup/
+# Local Groq credentials
+groq.env

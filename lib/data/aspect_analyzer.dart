@@ -3,67 +3,229 @@ import 'app_state.dart';
 
 // ── Aspect keyword lists ──────────────────────────────────────────────────
 // Neutral words that indicate WHICH aspect the review is about.
-const _FOOD_KEYWORDS = {
-  'food', 'meal', 'dish', 'cuisine', 'flavour', 'flavor',
-  'ingredient', 'portion', 'menu', 'cooking', 'recipe',
-  'makanan', 'masakan', 'hidangan', 'lauk', 'nasi', 'mee', 'mi',
-  'kuih', 'sambal', 'sup', 'sop', 'gulai', 'kari', 'ikan',
-  'ayam', 'daging', 'sayur', 'telur', 'roti', 'bubur',
+const _foodKeywords = {
+  'food',
+  'meal',
+  'dish',
+  'cuisine',
+  'flavour',
+  'flavor',
+  'ingredient',
+  'portion',
+  'menu',
+  'cooking',
+  'recipe',
+  'makanan',
+  'masakan',
+  'hidangan',
+  'lauk',
+  'nasi',
+  'mee',
+  'mi',
+  'kuih',
+  'sambal',
+  'sup',
+  'sop',
+  'gulai',
+  'kari',
+  'ikan',
+  'ayam',
+  'daging',
+  'sayur',
+  'telur',
+  'roti',
+  'bubur',
 };
 
-const _SERVICE_KEYWORDS = {
-  'service', 'staff', 'waiter', 'waitress', 'server', 'attendant',
-  'host', 'bartender', 'chef', 'serve', 'serving',
-  'servis', 'pelayan', 'pekerja', 'staf', 'khidmat',
-  'layanan', 'sambutan', 'menunggu', 'tunggu',
+const _serviceKeywords = {
+  'service',
+  'staff',
+  'waiter',
+  'waitress',
+  'server',
+  'attendant',
+  'host',
+  'bartender',
+  'chef',
+  'serve',
+  'serving',
+  'servis',
+  'pelayan',
+  'pekerja',
+  'staf',
+  'khidmat',
+  'layanan',
+  'sambutan',
+  'menunggu',
+  'tunggu',
 };
 
-const _PRICE_KEYWORDS = {
-  'price', 'cost', 'bill', 'charge', 'fee', 'payment',
-  'harga', 'kos', 'bayaran', 'bil', 'nilai',
+const _priceKeywords = {
+  'price',
+  'cost',
+  'bill',
+  'charge',
+  'fee',
+  'payment',
+  'harga',
+  'kos',
+  'bayaran',
+  'bil',
+  'nilai',
 };
 
-const _CLEANLINESS_KEYWORDS = {
-  // Strong/explicit cleanliness & hygiene triggers only.
+const _cleanlinessKeywords = {
+// Cleanliness / place / environment keywords
   'bersih',
   'kotor',
+  'dirty',
+  'clean',
+  'unclean',
+  'filthy',
+  'messy',
+  'smelly',
+  'stinky',
+  'hygiene',
+  'hygienic',
+
+  // Place / restaurant environment
+  'tempat',
+  'place',
+  'restaurant',
+  'restoran',
+  'kedai',
+  'cafe',
+  'area',
+  'environment',
+  'surrounding',
+  'surroundings',
+  'ambience',
+  'ambiance',
+  'premis',
+  'persekitaran',
+  'suasana',
+
+  // Restaurant objects / hygiene areas
   'tandas',
   'toilet',
+  'washroom',
+  'bathroom',
   'busuk',
   'berbau',
   'sampah',
   'meja',
+  'table',
   'lantai',
+  'floor',
   'pinggan',
+  'plate',
   'cawan',
+  'cup',
+  'gelas',
+  'glass',
   'lipas',
+  'cockroach',
   'tikus',
+  'rat',
   'lalat',
+  'fly',
 };
 
-
 // ── Positive sentiment keywords ────────────────────────────────────────────
-const _POSITIVE_WORDS = {
-  'good', 'great', 'excellent', 'amazing', 'awesome', 'fantastic',
-  'wonderful', 'delicious', 'tasty', 'fresh', 'perfect', 'best',
-  'nice', 'pleasant', 'love', 'loved', 'satisfied', 'friendly',
-  'helpful', 'polite', 'fast', 'quick', 'efficient', 'clean',
-  'spotless', 'tidy', 'neat', 'hygienic', 'comfortable',
-  'reasonable', 'affordable', 'cheap', 'value',
-  'sedap', 'enak', 'nikmat', 'mantap', 'puas', 'hebat',
-  'ramah', 'mesra', 'peramah', 'baik', 'cekap', 'pantas', 'cepat',
-  'bersih', 'rapi', 'kemas', 'nyaman', 'selesa', 'murah', 'berbaloi',
+const _positiveWords = {
+  'good',
+  'great',
+  'excellent',
+  'amazing',
+  'awesome',
+  'fantastic',
+  'wonderful',
+  'delicious',
+  'tasty',
+  'fresh',
+  'perfect',
+  'best',
+  'nice',
+  'pleasant',
+  'love',
+  'loved',
+  'satisfied',
+  'friendly',
+  'helpful',
+  'polite',
+  'fast',
+  'quick',
+  'efficient',
+  'clean',
+  'spotless',
+  'tidy',
+  'neat',
+  'hygienic',
+  'comfortable',
+  'reasonable',
+  'affordable',
+  'cheap',
+  'value',
+  'sedap',
+  'enak',
+  'nikmat',
+  'mantap',
+  'puas',
+  'hebat',
+  'ramah',
+  'mesra',
+  'peramah',
+  'baik',
+  'cekap',
+  'pantas',
+  'cepat',
+  'bersih',
+  'rapi',
+  'kemas',
+  'nyaman',
+  'selesa',
+  'murah',
+  'berbaloi',
 };
 
 // ── Negative sentiment keywords ────────────────────────────────────────────
-const _NEGATIVE_WORDS = {
-  'bad', 'terrible', 'awful', 'horrible', 'disgusting', 'worst',
-  'poor', 'disappointed', 'disappointing', 'bland', 'stale', 'cold',
-  'slow', 'rude', 'dirty', 'messy', 'smelly', 'expensive',
-  'overpriced', 'tough', 'dry', 'burnt', 'raw',
-  'teruk', 'kecewa', 'lambat', 'kasar',
-  'busuk', 'basi', 'kotor', 'berbau', 'mahal',
-  'tawar', 'hambar', 'liat', 'keras',
+const _negativeWords = {
+  'bad',
+  'terrible',
+  'awful',
+  'horrible',
+  'disgusting',
+  'worst',
+  'poor',
+  'disappointed',
+  'disappointing',
+  'bland',
+  'stale',
+  'cold',
+  'slow',
+  'rude',
+  'dirty',
+  'messy',
+  'smelly',
+  'expensive',
+  'overpriced',
+  'tough',
+  'dry',
+  'burnt',
+  'raw',
+  'teruk',
+  'kecewa',
+  'lambat',
+  'kasar',
+  'busuk',
+  'basi',
+  'kotor',
+  'berbau',
+  'mahal',
+  'tawar',
+  'hambar',
+  'liat',
+  'keras',
 };
 
 List<String> _tokenize(String text) {
@@ -77,10 +239,10 @@ Set<String> _detectAspects(String text) {
   final tokens = _tokenize(text);
   final aspects = <String>{};
   for (final token in tokens) {
-    if (_FOOD_KEYWORDS.contains(token)) aspects.add('food');
-    if (_SERVICE_KEYWORDS.contains(token)) aspects.add('service');
-    if (_PRICE_KEYWORDS.contains(token)) aspects.add('price');
-    if (_CLEANLINESS_KEYWORDS.contains(token)) aspects.add('cleanliness');
+    if (_foodKeywords.contains(token)) aspects.add('food');
+    if (_serviceKeywords.contains(token)) aspects.add('service');
+    if (_priceKeywords.contains(token)) aspects.add('price');
+    if (_cleanlinessKeywords.contains(token)) aspects.add('cleanliness');
   }
   return aspects;
 }
@@ -101,14 +263,14 @@ double? _scoreReview(String text) {
     final token = tokens[i];
 
     // Explicit negative keywords always count as negative.
-    if (_NEGATIVE_WORDS.contains(token)) {
+    if (_negativeWords.contains(token)) {
       negCount++;
       continue;
     }
 
     // Positive keywords are overridden by negation when negation comes
     // immediately before the positive keyword.
-    if (_POSITIVE_WORDS.contains(token)) {
+    if (_positiveWords.contains(token)) {
       final prev = i > 0 ? tokens[i - 1] : '';
       if (negations.contains(prev)) {
         negCount++;
@@ -135,12 +297,11 @@ double? _scoreReview(String text) {
   }
 }
 
-
 /// Result for a single aspect across all reviews.
 class AspectResult {
   final String label;
   final double avgScore; // 0.0 to 5.0 scale
-  final bool hasData;    // false = N/A
+  final bool hasData; // false = N/A
   final int count;
 
   AspectResult({
@@ -162,14 +323,14 @@ class AspectResult {
 ///   neutral  = 3
 ///   negative = 1
 List<AspectResult> analyzeCategoryScores(List<Review> reviews) {
-  final labels = const {
+  const labels = {
     'food': 'Food',
     'service': 'Service',
     'price': 'Price',
     'cleanliness': 'Cleanliness',
   };
 
-  double _mapToRequiredScale(double score5Scale) {
+  double mapToRequiredScale(double score5Scale) {
     // _scoreReview() outputs approximately:
     // - negative: 0.0..2.0
     // - neutral: 2.5
@@ -205,7 +366,7 @@ List<AspectResult> analyzeCategoryScores(List<Review> reviews) {
     for (final r in relatedReviews) {
       final raw = _scoreReview(r.text);
       if (raw == null) continue; // no sentiment data; skip
-      aspectScores.add(_mapToRequiredScale(raw));
+      aspectScores.add(mapToRequiredScale(raw));
     }
 
     // If we detected aspect mentions but none had sentiment keywords,
@@ -236,7 +397,6 @@ List<AspectResult> analyzeCategoryScores(List<Review> reviews) {
 
   return results;
 }
-
 
 /// Filter reviews that mention a specific aspect.
 List<Review> filterReviewsByAspect(List<Review> reviews, String aspectKey) {
@@ -307,22 +467,21 @@ Widget buildHighlightedReviewText(String text, {String? aspectKey}) {
       // highlight the positive keyword as NEGATIVE.
       const negations = {'tak', 'tidak', 'bukan', 'kurang'};
 
-      final prevWordLower =
-          (mIndex > 0 && match.start > 0) ? _tokenize(text.substring(0, match.start)).lastOrNull : null;
+      final prevWordLower = (mIndex > 0 && match.start > 0)
+          ? _tokenize(text.substring(0, match.start)).lastOrNull
+          : null;
       final isNegatedPositive = prevWordLower != null &&
           negations.contains(prevWordLower) &&
-          _POSITIVE_WORDS.contains(wordLower);
+          _positiveWords.contains(wordLower);
 
-
-      if (_NEGATIVE_WORDS.contains(wordLower) || isNegatedPositive) {
+      if (_negativeWords.contains(wordLower) || isNegatedPositive) {
         chipBg = const Color(0xFFFDE2E2);
         chipTextColor = const Color(0xFFC62828);
-      } else if (_POSITIVE_WORDS.contains(wordLower)) {
+      } else if (_positiveWords.contains(wordLower)) {
         chipBg = const Color(0xFFDFF5E1);
         chipTextColor = const Color(0xFF2E7D32);
       }
     }
-
 
     if (chipBg != null) {
       // Rounded chip-style highlight using WidgetSpan
@@ -368,13 +527,13 @@ Widget buildHighlightedReviewText(String text, {String? aspectKey}) {
 Set<String> _getAspectKeywords(String aspectKey) {
   switch (aspectKey) {
     case 'food':
-      return _FOOD_KEYWORDS;
+      return _foodKeywords;
     case 'service':
-      return _SERVICE_KEYWORDS;
+      return _serviceKeywords;
     case 'price':
-      return _PRICE_KEYWORDS;
+      return _priceKeywords;
     case 'cleanliness':
-      return _CLEANLINESS_KEYWORDS;
+      return _cleanlinessKeywords;
     default:
       return {};
   }

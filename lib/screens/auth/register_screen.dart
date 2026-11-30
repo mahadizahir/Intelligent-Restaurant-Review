@@ -4,6 +4,7 @@ import '../../data/app_state.dart';
 import '../../theme/app_colors.dart';
 import '../../widgets/app_logo_header.dart';
 import '../../widgets/custom_text_field.dart';
+import '../../widgets/review_ui.dart';
 import '../../widgets/role_toggle.dart';
 import 'login_screen.dart';
 import '../customer/customer_home_screen.dart';
@@ -17,180 +18,201 @@ class RegisterScreen extends StatefulWidget {
 }
 
 class _RegisterScreenState extends State<RegisterScreen> {
-  bool _isCustomer = true;
-
-  final _nameController = TextEditingController();
-  final _emailController = TextEditingController();
-  final _passwordController = TextEditingController();
-  final _addressController = TextEditingController();
-  final _phoneController = TextEditingController();
+  final _form = GlobalKey<FormState>();
+  final _email = TextEditingController();
+  final _password = TextEditingController();
+  final _name = TextEditingController();
+  final _address = TextEditingController();
+  final _phone = TextEditingController();
+  bool _customer = true;
+  bool _saving = false;
+  String? _error;
 
   @override
   void dispose() {
-    _nameController.dispose();
-    _emailController.dispose();
-    _passwordController.dispose();
-    _addressController.dispose();
-    _phoneController.dispose();
+    _email.dispose();
+    _password.dispose();
+    _name.dispose();
+    _address.dispose();
+    _phone.dispose();
     super.dispose();
   }
 
-  void _onRegister() {
+  Future<void> _submit() async {
+    if (_saving || !_form.currentState!.validate()) return;
+    FocusScope.of(context).unfocus();
+    setState(() {
+      _saving = true;
+      _error = null;
+    });
     final state = context.read<AppState>();
-    final error = state.register(
-      name: _nameController.text,
-      email: _emailController.text,
-      password: _passwordController.text,
-      isOwner: !_isCustomer,
-      address: _addressController.text,
-      phone: _phoneController.text,
+    final error = await state.register(
+      email: _email.text,
+      password: _password.text,
+      isOwner: !_customer,
+      name: _name.text,
+      address: _address.text,
+      phone: _phone.text,
     );
+    if (!mounted) return;
     if (error != null) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text(error), backgroundColor: Colors.red),
-      );
+      setState(() {
+        _saving = false;
+        _error = error;
+      });
       return;
     }
-    Navigator.pushReplacement(
-      context,
-      MaterialPageRoute(
-        builder: (_) =>
-            _isCustomer ? const CustomerHomeScreen() : const OwnerDashboardScreen(),
-      ),
-    );
+    _open(state.isOwner
+        ? const OwnerDashboardScreen()
+        : const CustomerHomeScreen());
   }
 
-  void _goToLogin() {
-    Navigator.push(context, MaterialPageRoute(builder: (_) => const LoginScreen()));
-  }
-
-  void _browseAsGuest() {
-    Navigator.pushReplacement(
-        context, MaterialPageRoute(builder: (_) => const CustomerHomeScreen()));
-  }
+  void _open(Widget screen) => Navigator.pushAndRemoveUntil(
+      context, MaterialPageRoute(builder: (_) => screen), (_) => false);
 
   @override
-  Widget build(BuildContext context) {
-    return Scaffold(
-      backgroundColor: AppColors.white,
-      body: SafeArea(
-        child: SingleChildScrollView(
-          padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 32),
-          child: Column(
-            children: [
-              const SizedBox(height: 24),
-              const AppLogoHeader(),
-              const SizedBox(height: 28),
-
-              RoleToggle(
-                isCustomer: _isCustomer,
-                onToggle: (val) => setState(() {
-                  _isCustomer = val;
-                  _nameController.clear();
-                  _emailController.clear();
-                  _passwordController.clear();
-                  _addressController.clear();
-                  _phoneController.clear();
-                }),
-              ),
-              const SizedBox(height: 24),
-
-              CustomTextField(
-                label: _isCustomer ? 'Full Name' : 'Restaurant / Owner Name',
-                hintText: _isCustomer ? 'John Doe' : 'Restoran Nasi Kukus Luqman',
-                controller: _nameController,
-              ),
-              const SizedBox(height: 16),
-
-              CustomTextField(
-                label: 'Email',
-                hintText: _isCustomer ? 'customer@example.com' : 'owner@restaurant.com',
-                controller: _emailController,
-                keyboardType: TextInputType.emailAddress,
-              ),
-              const SizedBox(height: 16),
-
-              CustomTextField(
-                label: 'Password',
-                hintText: '••••••••',
-                obscureText: true,
-                controller: _passwordController,
-              ),
-              const SizedBox(height: 16),
-
-              if (!_isCustomer) ...[
-                CustomTextField(
-                  label: 'Restaurant Address',
-                  hintText: 'e.g. Jln Tok Guru, Kota Bharu, Kelantan',
-                  controller: _addressController,
-                ),
-                const SizedBox(height: 16),
-                CustomTextField(
-                  label: 'Phone Number',
-                  hintText: 'e.g. 012-345 6789',
-                  controller: _phoneController,
-                  keyboardType: TextInputType.phone,
-                ),
-                const SizedBox(height: 16),
-              ],
-
-              SizedBox(
-                width: double.infinity,
-                height: 52,
-                child: ElevatedButton(
-                  onPressed: _onRegister,
-                  style: ElevatedButton.styleFrom(
-                    backgroundColor: AppColors.black,
-                    foregroundColor: AppColors.white,
-                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
-                    elevation: 0,
-                  ),
-                  child: Text(
-                    _isCustomer ? 'Register as Customer' : 'Register as Owner',
-                    style: const TextStyle(fontSize: 16, fontWeight: FontWeight.bold),
-                  ),
-                ),
-              ),
-              const SizedBox(height: 20),
-
-              GestureDetector(
-                onTap: _goToLogin,
-                child: const Text(
-                  'Already have an account? Sign in',
-                  style: TextStyle(fontWeight: FontWeight.bold, fontSize: 14, color: AppColors.textDark),
-                ),
-              ),
-
-              if (_isCustomer) ...[
-                const SizedBox(height: 20),
-                const Row(children: [
-                  Expanded(child: Divider()),
-                  Padding(
-                    padding: EdgeInsets.symmetric(horizontal: 12),
-                    child: Text('OR', style: TextStyle(color: AppColors.grey, fontSize: 13)),
-                  ),
-                  Expanded(child: Divider()),
-                ]),
-                const SizedBox(height: 16),
-                SizedBox(
-                  width: double.infinity,
-                  height: 52,
-                  child: OutlinedButton(
-                    onPressed: _browseAsGuest,
-                    style: OutlinedButton.styleFrom(
-                      side: const BorderSide(color: AppColors.lightGrey),
-                      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+  Widget build(BuildContext context) => PopScope(
+        canPop: !_saving,
+        child: Scaffold(
+          body: SafeArea(
+            child: PageWidth(
+              width: 480,
+              child: ListView(
+                padding: const EdgeInsets.fromLTRB(20, 24, 20, 32),
+                keyboardDismissBehavior:
+                    ScrollViewKeyboardDismissBehavior.onDrag,
+                children: [
+                  const AppLogoHeader(title: 'Create an account'),
+                  const SizedBox(height: 16),
+                  Card(
+                    child: Padding(
+                      padding: const EdgeInsets.all(18),
+                      child: AutofillGroup(
+                        child: Form(
+                          key: _form,
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.stretch,
+                            children: [
+                              RoleToggle(
+                                  isCustomer: _customer,
+                                  onToggle: _saving
+                                      ? null
+                                      : (v) => setState(() {
+                                            _customer = v;
+                                            _error = null;
+                                          })),
+                              const SizedBox(height: 20),
+                              IgnorePointer(
+                                ignoring: _saving,
+                                child: Column(
+                                  crossAxisAlignment:
+                                      CrossAxisAlignment.stretch,
+                                  children: [
+                                    CustomTextField(
+                                        label: _customer
+                                            ? 'Full name'
+                                            : 'Restaurant or owner name',
+                                        controller: _name,
+                                        autofillHints: const [
+                                          AutofillHints.name
+                                        ],
+                                        validator: (value) =>
+                                            value!.trim().isEmpty
+                                                ? 'Enter a name.'
+                                                : null),
+                                    const SizedBox(height: 12),
+                                    CustomTextField(
+                                        label: 'Email',
+                                        controller: _email,
+                                        keyboardType:
+                                            TextInputType.emailAddress,
+                                        autofillHints: const [
+                                          AutofillHints.email
+                                        ],
+                                        validator: (value) =>
+                                            !RegExp(r'^[^@\s]+@[^@\s]+$')
+                                                    .hasMatch(value!.trim())
+                                                ? 'Enter a valid email.'
+                                                : null),
+                                    const SizedBox(height: 12),
+                                    CustomTextField(
+                                        label: 'Password',
+                                        controller: _password,
+                                        password: true,
+                                        autofillHints: const [
+                                          AutofillHints.newPassword
+                                        ],
+                                        validator: (value) => value!.length < 6
+                                            ? 'Use at least 6 characters.'
+                                            : null,
+                                        onSubmitted:
+                                            _customer ? _submit : null),
+                                    if (!_customer) ...[
+                                      const SizedBox(height: 12),
+                                      CustomTextField(
+                                          label: 'Restaurant address',
+                                          controller: _address,
+                                          autofillHints: const [
+                                            AutofillHints.streetAddressLine1
+                                          ]),
+                                      const SizedBox(height: 12),
+                                      CustomTextField(
+                                          label: 'Phone number',
+                                          controller: _phone,
+                                          keyboardType: TextInputType.phone,
+                                          autofillHints: const [
+                                            AutofillHints.telephoneNumber
+                                          ],
+                                          onSubmitted: _submit),
+                                    ],
+                                  ],
+                                ),
+                              ),
+                              if (_error != null) ...[
+                                const SizedBox(height: 12),
+                                Semantics(
+                                    liveRegion: true,
+                                    child: Text(_error!,
+                                        style: const TextStyle(
+                                            color: AppColors.negative))),
+                              ],
+                              const SizedBox(height: 18),
+                              FilledButton(
+                                onPressed: _saving ? null : _submit,
+                                child: _saving
+                                    ? const SizedBox.square(
+                                        dimension: 18,
+                                        child: CircularProgressIndicator(
+                                            strokeWidth: 2,
+                                            semanticsLabel:
+                                                'Submitting account details'))
+                                    : const Text('Create account'),
+                              ),
+                              const SizedBox(height: 8),
+                              TextButton(
+                                  onPressed: _saving
+                                      ? null
+                                      : () => _open(const LoginScreen()),
+                                  child: const Text(
+                                      'Already have an account? Sign in',
+                                      textAlign: TextAlign.center)),
+                              if (_customer)
+                                OutlinedButton(
+                                    onPressed: _saving
+                                        ? null
+                                        : () =>
+                                            _open(const CustomerHomeScreen()),
+                                    child: const Text('Browse as guest')),
+                            ],
+                          ),
+                        ),
+                      ),
                     ),
-                    child: const Text('Browse as Guest',
-                        style: TextStyle(fontWeight: FontWeight.bold, color: AppColors.textDark, fontSize: 15)),
                   ),
-                ),
-              ],
-              const SizedBox(height: 24),
-            ],
+                ],
+              ),
+            ),
           ),
         ),
-      ),
-    );
-  }
+      );
 }

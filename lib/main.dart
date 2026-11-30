@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import 'data/app_state.dart';
+import 'theme/app_colors.dart';
 import 'screens/auth/register_screen.dart';
 
 void main() {
@@ -20,14 +21,7 @@ class MyApp extends StatelessWidget {
     return MaterialApp(
       title: 'Intelligent Restaurant Review System',
       debugShowCheckedModeBanner: false,
-      theme: ThemeData(
-        colorScheme: ColorScheme.fromSeed(
-          seedColor: const Color(0xFFE8741A),
-          primary: const Color(0xFFE8741A),
-        ),
-        useMaterial3: true,
-        fontFamily: 'Roboto',
-      ),
+      theme: AppColors.theme(),
       home: const RegisterScreen(),
     );
   }

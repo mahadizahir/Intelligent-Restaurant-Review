@@ -3,278 +3,241 @@ import 'package:provider/provider.dart';
 import '../../data/app_state.dart';
 import '../../theme/app_colors.dart';
 import '../../widgets/image_helper.dart';
-import 'dart:convert';
-import 'package:http/http.dart' as http;
+import '../../widgets/review_analytics.dart';
+import '../../widgets/review_ui.dart';
+
+enum _ReviewOrder { newest, highest, lowest }
 
 class RestaurantDetailScreen extends StatefulWidget {
   final String restaurantId;
   const RestaurantDetailScreen({super.key, required this.restaurantId});
 
   @override
-  State<RestaurantDetailScreen> createState() =>
-      _RestaurantDetailScreenState();
+  State<RestaurantDetailScreen> createState() => _RestaurantDetailScreenState();
 }
 
 class _RestaurantDetailScreenState extends State<RestaurantDetailScreen> {
-  int _tab = 0; // 0=Menu 1=Reviews 2=About
-  int _reviewStars = 0;
-  final _reviewController = TextEditingController();
+  String? _sentiment;
+  _ReviewOrder _order = _ReviewOrder.newest;
 
-  @override
-  void dispose() {
-    _reviewController.dispose();
-    super.dispose();
-  }
-
-  Future<Future<void>> _submitReview() async async {
-    if (_reviewStars == 0) {
-      ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('Please select a star rating.')));
-      return;
-    }
-    if (_reviewController.text.trim().isEmpty) {
-      ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('Please write your review.')));
-      return;
-    }
+  Future<void> _composeReview() async {
     final state = context.read<AppState>();
-
-final response = await http.post(
-  Uri.parse('http://127.0.0.1:5000/add_review'),
-  headers: {
-    'Content-Type': 'application/json',
-  },
-  body: jsonEncode({
-    'user_id': int.parse(state.currentUser!.id),
-    'restaurant_id': int.parse(widget.restaurantId),
-    'rating': _reviewStars,
-    'comment': _reviewController.text,
-
-    'food_rating': _reviewStars.toDouble(),
-    'service_rating': _reviewStars.toDouble(),
-    'price_rating': _reviewStars.toDouble(),
-    'cleanliness_rating': _reviewStars.toDouble(),
-  }),
-);
-
-final data = jsonDecode(response.body);
-
-if (data['success'] != true) {
-  throw Exception(data['message']);
-}
-
-await state.loadRestaurants();
-
-    setState(() {
-      _reviewStars = 0;
-      _reviewController.clear();
-    });
-    ScaffoldMessenger.of(context).showSnackBar(
-      const SnackBar(
-          content: Text('Review submitted! Owner can now see it.'),
-          backgroundColor: Colors.green),
+    final submitted = await showDialog<bool>(
+      context: context,
+      barrierDismissible: false,
+      builder: (_) => _ReviewComposer(
+        submit: (stars, text) => state.addReview(
+            restaurantId: widget.restaurantId, stars: stars, text: text),
+      ),
     );
-  }
-
-  Color _bannerColor() {
-    const colors = [
-      Color(0xFFE8741A),
-      Color(0xFF4CAF50),
-      Color(0xFF2196F3),
-      Color(0xFF9C27B0),
-    ];
-    return colors[widget.restaurantId.hashCode.abs() % colors.length];
+    if (!mounted || submitted != true) return;
+    ScaffoldMessenger.of(context).showSnackBar(
+      const SnackBar(content: Text('Your review has been published.')),
+    );
   }
 
   @override
   Widget build(BuildContext context) {
     final state = context.watch<AppState>();
-    final restaurant =
-        state.restaurants.firstWhere((r) => r.id == widget.restaurantId);
-    final menuItems = state.menuItemsFor(widget.restaurantId);
+    final matches = state.restaurants.where((r) => r.id == widget.restaurantId);
+    if (matches.isEmpty) {
+      return Scaffold(
+          appBar: AppBar(),
+          body: const Center(child: Text('This restaurant is unavailable.')));
+    }
+    final restaurant = matches.first;
+    final reviews = state.reviewsFor(restaurant.id);
+    final menu = state.menuItemsFor(restaurant.id);
+    final visible = reviews
+        .where((r) => _sentiment == null || r.sentiment == _sentiment)
+        .toList()
+      ..sort((a, b) {
+        final stars = switch (_order) {
+          _ReviewOrder.highest => b.stars.compareTo(a.stars),
+          _ReviewOrder.lowest => a.stars.compareTo(b.stars),
+          _ReviewOrder.newest => 0,
+        };
+        if (stars != 0) return stars;
+        final aDate = a.createdAt;
+        final bDate = b.createdAt;
+        if (aDate == null) {
+          return bDate == null
+              ? reviews.indexOf(a).compareTo(reviews.indexOf(b))
+              : 1;
+        }
+        return bDate == null ? -1 : bDate.compareTo(aDate);
+      });
 
-    return Scaffold(
-      backgroundColor: AppColors.backgroundGrey,
-      body: Column(
-        children: [
-          // ── Banner ─────────────────────────────────────────────────────
-          Stack(
+    Widget status(
+        {required bool failed, required String label, required bool empty}) {
+      if (failed) {
+        return Padding(
+          padding: const EdgeInsets.all(16),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Container(
-                height: 120,
-                width: double.infinity,
-                color: _bannerColor(),
-                alignment: Alignment.center,
-                child: Padding(
-                  padding: const EdgeInsets.symmetric(horizontal: 16),
-                  child: Text(
-                    restaurant.name.toUpperCase(),
-                    textAlign: TextAlign.center,
-                    style: const TextStyle(
-                      color: AppColors.white,
-                      fontWeight: FontWeight.bold,
-                      fontSize: 16,
-                      shadows: [Shadow(color: Colors.black38, blurRadius: 6)],
-                    ),
-                  ),
-                ),
-              ),
-              SafeArea(
-                child: IconButton(
-                  icon: const Icon(Icons.arrow_back, color: AppColors.white),
-                  onPressed: () => Navigator.pop(context),
-                ),
+              Text('Could not load $label.'),
+              TextButton(
+                onPressed: () => state.loadRestaurantDetails(restaurant.id),
+                child: const Text('Try again'),
               ),
             ],
           ),
-
-          // ── Name + rating ───────────────────────────────────────────────
-          Container(
-            color: AppColors.white,
-            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
-            child: Row(
-              mainAxisAlignment: MainAxisAlignment.spaceBetween,
-              children: [
-                Expanded(
-                  child: Text(restaurant.name,
-                      style: const TextStyle(
-                          fontWeight: FontWeight.bold, fontSize: 15)),
-                ),
-                Row(children: [
-                  Icon(Icons.star,
-                      color: avg > 0 ? AppColors.primary : AppColors.grey,
-                      size: 16),
-                  const SizedBox(width: 4),
-                  
-                  FutureBuilder<double>(
-  future: (() {
-    print(
-      'Calling loadAverageRating for restaurant ${widget.restaurantId}'
-    );
-    return state.loadAverageRating(widget.restaurantId);
-  })(),
-  builder: (context, snapshot) {
-
-    if (!snapshot.hasData) {
-      return const Text(
-        '-',
-        style: TextStyle(
-          fontWeight: FontWeight.bold,
-          fontSize: 14,
-        ),
-      );
-    }
-
-    return Text(
-      snapshot.data!.toStringAsFixed(1),
-      style: const TextStyle(
-        fontWeight: FontWeight.bold,
-        fontSize: 14,
-      ),
-    );
-  },
-),
-                ]),
-              ],
-            ),
-          ),
-
-          // ── Tab bar ─────────────────────────────────────────────────────
-          Container(
-            color: AppColors.white,
-            child: Row(
-              children: [
-                _TabBtn(
-                    label: 'Menu',
-                    active: _tab == 0,
-                    onTap: () => setState(() => _tab = 0)),
-                _TabBtn(
-                    label: 'Reviews',
-                    active: _tab == 1,
-                    onTap: () => setState(() => _tab = 1)),
-                _TabBtn(
-                    label: 'About',
-                    active: _tab == 2,
-                    onTap: () => setState(() => _tab = 2)),
-              ],
-            ),
-          ),
-
-          // ── Content ─────────────────────────────────────────────────────
-          Expanded(
-            child: SingleChildScrollView(
-              child: Column(
-                children: [
-                  const SizedBox(height: 12),
-                  if (_tab == 0) _MenuTab(items: menuItems),
-                  if (_tab == 1)
-  FutureBuilder<List<Review>>(
-    future: state.loadReviews(widget.restaurantId),
-    builder: (context, snapshot) {
-
-      if (!snapshot.hasData) {
-        return const Center(
-          child: Padding(
-            padding: EdgeInsets.all(20),
-            child: CircularProgressIndicator(),
-          ),
         );
       }
+      if (empty &&
+          (state.detailsLoading(restaurant.id) ||
+              state.discoveryMetadataLoading)) {
+        return LinearProgressIndicator(semanticsLabel: 'Loading $label');
+      }
+      return const SizedBox.shrink();
+    }
 
-      final reviews = snapshot.data!;
-
-      return _ReviewsTab(
-        reviews: reviews,
-        stars: _reviewStars,
-        onStarTap: (s) => setState(() => _reviewStars = s),
-        reviewController: _reviewController,
-        onSubmit: _submitReview,
-      );
-    },
-  ),
-                  if (_tab == 2) _AboutTab(restaurant: restaurant),
-                  const SizedBox(height: 24),
+    return DefaultTabController(
+      length: 3,
+      child: Scaffold(
+        appBar: AppBar(title: Text(restaurant.name)),
+        bottomNavigationBar: SafeArea(
+          minimum: const EdgeInsets.fromLTRB(16, 6, 16, 12),
+          child: PageWidth(
+              child: SizedBox(
+            width: double.infinity,
+            child: FilledButton.icon(
+              onPressed: _composeReview,
+              icon: const Icon(Icons.rate_review_outlined),
+              label: const Text('Write a review'),
+            ),
+          )),
+        ),
+        body: PageWidth(
+          child: NestedScrollView(
+            headerSliverBuilder: (_, __) => [
+              SliverToBoxAdapter(
+                child: Padding(
+                  padding: const EdgeInsets.all(16),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      ClipRRect(
+                        borderRadius: BorderRadius.circular(22),
+                        child: SizedBox(
+                            height: 190,
+                            width: double.infinity,
+                            child: RestaurantArtwork(items: menu)),
+                      ),
+                      const SizedBox(height: 14),
+                      Text(restaurant.name,
+                          style: Theme.of(context).textTheme.headlineLarge),
+                      if (restaurant.address.isNotEmpty)
+                        Text(restaurant.address),
+                      const SizedBox(height: 8),
+                      RatingLabel(
+                          rating: state.averageRatingFor(restaurant.id),
+                          count: restaurant.totalReviews),
+                    ],
+                  ),
+                ),
+              ),
+              const SliverToBoxAdapter(
+                  child: TabBar(tabs: [
+                Tab(text: 'Menu'),
+                Tab(text: 'Reviews'),
+                Tab(text: 'About'),
+              ])),
+            ],
+            body: TabBarView(children: [
+              ListView(
+                  key: const PageStorageKey('menu'),
+                  padding: const EdgeInsets.symmetric(vertical: 16),
+                  children: [
+                    status(
+                        failed: state.menuLoadFailed(restaurant.id),
+                        label: 'the menu',
+                        empty: menu.isEmpty),
+                    if (menu.isNotEmpty ||
+                        (!state.menuLoadFailed(restaurant.id) &&
+                            !state.discoveryMetadataLoading))
+                      _MenuTab(items: menu),
+                  ]),
+              ListView(
+                key: const PageStorageKey('reviews'),
+                padding: const EdgeInsets.symmetric(vertical: 16),
+                children: [
+                  status(
+                      failed: state.reviewsLoadFailed(restaurant.id),
+                      label: 'reviews',
+                      empty: reviews.isEmpty),
+                  if (reviews.isNotEmpty) _RatingSummaryCard(reviews: reviews),
+                  if (reviews.isNotEmpty ||
+                      (!state.reviewsLoadFailed(restaurant.id) &&
+                          !state.discoveryMetadataLoading))
+                    Padding(
+                      padding: const EdgeInsets.all(16),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [
+                          SentimentOverview(reviews: reviews),
+                          if (reviews.isNotEmpty) ...[
+                            const SizedBox(height: 12),
+                            _FeedbackHighlights(reviews: reviews),
+                          ],
+                          const SizedBox(height: 16),
+                          Wrap(spacing: 8, runSpacing: 5, children: [
+                            for (final label in [
+                              null,
+                              'POSITIVE',
+                              'NEUTRAL',
+                              'NEGATIVE'
+                            ])
+                              ChoiceChip(
+                                label: Text(label == null
+                                    ? 'All reviews'
+                                    : label[0] +
+                                        label.substring(1).toLowerCase()),
+                                selected: _sentiment == label,
+                                onSelected: (_) =>
+                                    setState(() => _sentiment = label),
+                              ),
+                          ]),
+                          const SizedBox(height: 12),
+                          DropdownButtonFormField<_ReviewOrder>(
+                            value: _order,
+                            decoration: const InputDecoration(
+                                labelText: 'Sort reviews'),
+                            items: const [
+                              DropdownMenuItem(
+                                  value: _ReviewOrder.newest,
+                                  child: Text('Most recent')),
+                              DropdownMenuItem(
+                                  value: _ReviewOrder.highest,
+                                  child: Text('Highest rating')),
+                              DropdownMenuItem(
+                                  value: _ReviewOrder.lowest,
+                                  child: Text('Lowest rating')),
+                            ],
+                            onChanged: (value) =>
+                                setState(() => _order = value!),
+                          ),
+                          if (visible.isEmpty) ...[
+                            const SizedBox(height: 16),
+                            Text(reviews.isEmpty
+                                ? 'No reviews yet. Share your experience.'
+                                : 'No reviews match this filter.'),
+                          ],
+                          for (final review in visible)
+                            Padding(
+                                padding: const EdgeInsets.only(top: 10),
+                                child: ReviewCard(review: review)),
+                        ],
+                      ),
+                    ),
                 ],
               ),
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-}
-
-// ── Tab button ────────────────────────────────────────────────────────────────
-class _TabBtn extends StatelessWidget {
-  final String label;
-  final bool active;
-  final VoidCallback onTap;
-  const _TabBtn(
-      {required this.label, required this.active, required this.onTap});
-
-  @override
-  Widget build(BuildContext context) {
-    return Expanded(
-      child: GestureDetector(
-        onTap: onTap,
-        child: Container(
-          padding: const EdgeInsets.symmetric(vertical: 12),
-          decoration: BoxDecoration(
-            border: Border(
-              bottom: BorderSide(
-                color: active ? AppColors.black : Colors.transparent,
-                width: 2,
-              ),
-            ),
-          ),
-          alignment: Alignment.center,
-          child: Text(
-            label,
-            style: TextStyle(
-              fontWeight: active ? FontWeight.bold : FontWeight.normal,
-              fontSize: 13,
-              color: active ? AppColors.textDark : AppColors.grey,
-            ),
+              ListView(
+                  key: const PageStorageKey('about'),
+                  padding: const EdgeInsets.symmetric(vertical: 16),
+                  children: [_AboutTab(restaurant: restaurant)]),
+            ]),
           ),
         ),
       ),
@@ -282,7 +245,163 @@ class _TabBtn extends StatelessWidget {
   }
 }
 
-// ── Menu tab — shows food images from bytes ───────────────────────────────────
+class _FeedbackHighlights extends StatelessWidget {
+  const _FeedbackHighlights({required this.reviews});
+  final List<Review> reviews;
+
+  @override
+  Widget build(BuildContext context) => Card(
+        child: Padding(
+          padding: const EdgeInsets.all(16),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Text('What diners said',
+                  style: Theme.of(context).textTheme.titleMedium),
+              const SizedBox(height: 4),
+              const Text('Recent review excerpts grouped by sentiment'),
+              for (final (sentiment, title) in [
+                ('POSITIVE', 'Positive feedback'),
+                ('NEGATIVE', 'Negative feedback'),
+              ]) ...[
+                const SizedBox(height: 12),
+                Text(title,
+                    style: const TextStyle(fontWeight: FontWeight.w700)),
+                Text(
+                  reviews
+                          .where((review) =>
+                              review.sentiment == sentiment &&
+                              review.text.trim().isNotEmpty)
+                          .firstOrNull
+                          ?.text ??
+                      'No matching feedback yet.',
+                  overflow: TextOverflow.ellipsis,
+                  maxLines: 2,
+                ),
+              ],
+            ],
+          ),
+        ),
+      );
+}
+
+class _ReviewComposer extends StatefulWidget {
+  const _ReviewComposer({required this.submit});
+  final Future<void> Function(int stars, String text) submit;
+
+  @override
+  State<_ReviewComposer> createState() => _ReviewComposerState();
+}
+
+class _ReviewComposerState extends State<_ReviewComposer> {
+  final _form = GlobalKey<FormState>();
+  final _text = TextEditingController();
+  int _stars = 0;
+  bool _saving = false;
+  String? _error;
+
+  @override
+  void dispose() {
+    _text.dispose();
+    super.dispose();
+  }
+
+  Future<void> _save() async {
+    final valid = _form.currentState!.validate();
+    if (_stars == 0 || !valid) {
+      setState(() => _error = _stars == 0 ? 'Choose a star rating.' : null);
+      return;
+    }
+    FocusScope.of(context).unfocus();
+    setState(() {
+      _saving = true;
+      _error = null;
+    });
+    try {
+      await widget.submit(_stars, _text.text);
+      if (mounted) Navigator.pop(context, true);
+    } catch (_) {
+      if (!mounted) return;
+      setState(() {
+        _saving = false;
+        _error = 'Could not publish your review. Please try again.';
+      });
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) => PopScope(
+        canPop: !_saving,
+        child: AlertDialog(
+          scrollable: true,
+          title: const Text('Write a review'),
+          content: Form(
+            key: _form,
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                const Text('Your rating'),
+                Wrap(children: [
+                  for (var star = 1; star <= 5; star++)
+                    Semantics(
+                      selected: _stars == star,
+                      child: IconButton(
+                        tooltip: '$star out of 5 stars',
+                        onPressed: _saving
+                            ? null
+                            : () => setState(() {
+                                  _stars = star;
+                                  _error = null;
+                                }),
+                        icon: Icon(
+                            star <= _stars
+                                ? Icons.star_rounded
+                                : Icons.star_outline_rounded,
+                            color: AppColors.neutral),
+                      ),
+                    ),
+                ]),
+                const SizedBox(height: 12),
+                TextFormField(
+                  controller: _text,
+                  enabled: !_saving,
+                  decoration: const InputDecoration(
+                      labelText: 'Your review', alignLabelWithHint: true),
+                  minLines: 3,
+                  maxLines: 5,
+                  validator: (value) => value!.trim().isEmpty
+                      ? 'Write a review before publishing.'
+                      : null,
+                ),
+                if (_error != null)
+                  Padding(
+                    padding: const EdgeInsets.only(top: 12),
+                    child: Semantics(
+                        liveRegion: true,
+                        child: Text(_error!,
+                            style: const TextStyle(color: AppColors.negative))),
+                  ),
+              ],
+            ),
+          ),
+          actions: [
+            TextButton(
+                onPressed: _saving ? null : () => Navigator.pop(context),
+                child: const Text('Cancel')),
+            FilledButton(
+                onPressed: _saving ? null : _save,
+                child: _saving
+                    ? const SizedBox.square(
+                        dimension: 18,
+                        child: CircularProgressIndicator(
+                            strokeWidth: 2,
+                            semanticsLabel: 'Publishing review'))
+                    : const Text('Publish review')),
+          ],
+        ),
+      );
+}
+
 class _MenuTab extends StatelessWidget {
   final List<MenuItem> items;
   const _MenuTab({required this.items});
@@ -307,10 +426,10 @@ class _MenuTab extends StatelessWidget {
             borderRadius: BorderRadius.circular(12),
             border: Border.all(color: AppColors.lightGrey),
           ),
-            child: Row(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                // keep badge aligned to the top-right corner
+          child: Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              // keep badge aligned to the top-right corner
 
               // ── Food image from bytes ──────────────────────────────────
               BytesImage(
@@ -336,8 +455,7 @@ class _MenuTab extends StatelessWidget {
                   children: [
                     Text(item.name,
                         style: const TextStyle(
-                            fontWeight: FontWeight.bold,
-                            fontSize: 14)),
+                            fontWeight: FontWeight.bold, fontSize: 14)),
                     const SizedBox(height: 4),
                     Text(item.price,
                         style: const TextStyle(
@@ -355,8 +473,7 @@ class _MenuTab extends StatelessWidget {
                     const SizedBox(height: 4),
                     Text(item.description,
                         style: const TextStyle(
-                            fontSize: 12,
-                            color: AppColors.textMuted)),
+                            fontSize: 12, color: AppColors.textMuted)),
                   ],
                 ),
               ),
@@ -397,7 +514,7 @@ class _RatingSummaryCard extends StatelessWidget {
         borderRadius: BorderRadius.circular(16),
         boxShadow: [
           BoxShadow(
-            color: Colors.black.withOpacity(0.04),
+            color: Colors.black.withValues(alpha: 0.04),
             blurRadius: 8,
             offset: const Offset(0, 2),
           ),
@@ -450,12 +567,8 @@ class _RatingSummaryCard extends StatelessWidget {
               (i) => Padding(
                 padding: const EdgeInsets.only(right: 2),
                 child: Icon(
-                  avg > 0 && i < avg.round()
-                      ? Icons.star
-                      : Icons.star_border,
-                  color: avg > 0
-                      ? const Color(0xFFFFC107)
-                      : AppColors.grey,
+                  avg > 0 && i < avg.round() ? Icons.star : Icons.star_border,
+                  color: avg > 0 ? const Color(0xFFFFC107) : AppColors.grey,
                   size: 20,
                 ),
               ),
@@ -464,7 +577,9 @@ class _RatingSummaryCard extends StatelessWidget {
           const SizedBox(height: 4),
           // Total count / empty label
           Text(
-            total > 0 ? '$total rating${total == 1 ? '' : 's'}' : 'No ratings yet',
+            total > 0
+                ? '$total rating${total == 1 ? '' : 's'}'
+                : 'No ratings yet',
             style: TextStyle(
               fontSize: 12,
               color: total > 0 ? AppColors.textMuted : AppColors.grey,
@@ -499,8 +614,7 @@ class _RatingSummaryCard extends StatelessWidget {
                             fontWeight: FontWeight.w500,
                             color: AppColors.textDark)),
                     const SizedBox(width: 3),
-                    const Icon(Icons.star,
-                        size: 13, color: Color(0xFFFFC107)),
+                    const Icon(Icons.star, size: 13, color: Color(0xFFFFC107)),
                   ],
                 ),
               ),
@@ -513,8 +627,8 @@ class _RatingSummaryCard extends StatelessWidget {
                     value: fraction,
                     minHeight: 12,
                     backgroundColor: AppColors.lightGrey,
-                    valueColor: const AlwaysStoppedAnimation<Color>(
-                        Color(0xFFFFC107)),
+                    valueColor:
+                        const AlwaysStoppedAnimation<Color>(Color(0xFFFFC107)),
                   ),
                 ),
               ),
@@ -541,194 +655,6 @@ class _RatingSummaryCard extends StatelessWidget {
 }
 
 // ── Reviews tab ───────────────────────────────────────────────────────────────
-class _ReviewsTab extends StatelessWidget {
-  final List<Review> reviews;
-  final int stars;
-  final ValueChanged<int> onStarTap;
-  final TextEditingController reviewController;
-  final VoidCallback onSubmit;
-
-  const _ReviewsTab({
-    required this.reviews,
-    required this.stars,
-    required this.onStarTap,
-    required this.reviewController,
-    required this.onSubmit,
-  });
-
-  @override
-  Widget build(BuildContext context) {
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Padding(
-          padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
-          child: Row(
-            mainAxisAlignment: MainAxisAlignment.spaceBetween,
-            children: [
-              const Text('Customer Reviews',
-                  style:
-                      TextStyle(fontWeight: FontWeight.bold, fontSize: 16)),
-              if (reviews.length > 1)
-                Text('${reviews.length} total',
-                    style: const TextStyle(
-                        fontSize: 12, color: AppColors.grey)),
-            ],
-          ),
-        ),
-
-        // Rating summary card
-        _RatingSummaryCard(reviews: reviews),
-
-        // Existing reviews
-        ...reviews.map((r) {
-          return Container(
-            margin: const EdgeInsets.fromLTRB(16, 0, 16, 10),
-            padding: const EdgeInsets.all(12),
-            decoration: BoxDecoration(
-              color: AppColors.white,
-              borderRadius: BorderRadius.circular(10),
-              border: Border.all(color: AppColors.lightGrey),
-            ),
-            child: Row(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Row(
-                          children: List.generate(
-                        5,
-                        (i) => Icon(
-                            i < r.stars
-                                ? Icons.star
-                                : Icons.star_border,
-                            color: const Color(0xFFFFC107),
-                            size: 16),
-                      )),
-                      const SizedBox(height: 4),
-                      Text(r.text,
-                          style: const TextStyle(fontSize: 13)),
-                      const SizedBox(height: 4),
-                      Text('— ${r.customerName}',
-                          style: const TextStyle(
-                              fontSize: 11, color: AppColors.grey)),
-                    ],
-                  ),
-                ),
-                const SizedBox(width: 8),
-                Container(
-                  padding: const EdgeInsets.symmetric(
-                      horizontal: 10, vertical: 6),
-                  alignment: Alignment.topRight,
-                  decoration: BoxDecoration(
-                    color: AppColors.black,
-                    borderRadius: BorderRadius.circular(6),
-                  ),
-                  child: Text(
-                    r.sentiment.toUpperCase(),
-                    style: const TextStyle(
-                      color: AppColors.white,
-                      fontWeight: FontWeight.bold,
-                      fontSize: 10,
-                    ),
-                  ),
-                ),
-              ],
-            ),
-          );
-        }),
-
-        // Write a review
-        Container(
-          margin: const EdgeInsets.fromLTRB(16, 8, 16, 0),
-          padding: const EdgeInsets.all(16),
-          decoration: BoxDecoration(
-            color: AppColors.white,
-            borderRadius: BorderRadius.circular(12),
-            border: Border.all(color: AppColors.lightGrey),
-          ),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              const Text('Write a Review',
-                  style: TextStyle(
-                      fontWeight: FontWeight.bold, fontSize: 15)),
-              const SizedBox(height: 12),
-              const Text('Your Rating',
-                  style: TextStyle(
-                      fontSize: 13, color: AppColors.textDark)),
-              const SizedBox(height: 6),
-              Row(
-                children: List.generate(
-                  5,
-                  (i) => GestureDetector(
-                    onTap: () => onStarTap(i + 1),
-                    child: Padding(
-                      padding: const EdgeInsets.only(right: 4),
-                      child: Icon(
-                        i < stars ? Icons.star : Icons.star_border,
-                        color: const Color(0xFFFFC107),
-                        size: 30,
-                      ),
-                    ),
-                  ),
-                ),
-              ),
-              const SizedBox(height: 12),
-              const Text('Your Review',
-                  style: TextStyle(
-                      fontSize: 13, color: AppColors.textDark)),
-              const SizedBox(height: 6),
-              TextField(
-                controller: reviewController,
-                maxLines: 3,
-                decoration: InputDecoration(
-                  hintText:
-                      'Share your thoughts about this restaurant...',
-                  hintStyle: const TextStyle(
-                      color: AppColors.grey, fontSize: 13),
-                  filled: true,
-                  fillColor: AppColors.lightGrey,
-                  border: OutlineInputBorder(
-                    borderRadius: BorderRadius.circular(10),
-                    borderSide: BorderSide.none,
-                  ),
-                  contentPadding: const EdgeInsets.all(12),
-                ),
-              ),
-              const SizedBox(height: 14),
-              Row(
-                children: [
-                  ElevatedButton(
-                    onPressed: onSubmit,
-                    style: ElevatedButton.styleFrom(
-                      backgroundColor: AppColors.black,
-                      foregroundColor: AppColors.white,
-                      shape: RoundedRectangleBorder(
-                          borderRadius: BorderRadius.circular(8)),
-                    ),
-                    child: const Text('Submit Review'),
-                  ),
-                  const SizedBox(width: 12),
-                  TextButton(
-                    onPressed: () {},
-                    child: const Text('Cancel',
-                        style:
-                            TextStyle(color: AppColors.textDark)),
-                  ),
-                ],
-              ),
-            ],
-          ),
-        ),
-      ],
-    );
-  }
-}
-
-// ── About tab ─────────────────────────────────────────────────────────────────
 class _AboutTab extends StatelessWidget {
   final Restaurant restaurant;
   const _AboutTab({required this.restaurant});
@@ -746,14 +672,16 @@ class _AboutTab extends StatelessWidget {
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Text('About ${restaurant.name}',
-              style: const TextStyle(
-                  fontWeight: FontWeight.bold, fontSize: 15)),
+              style:
+                  const TextStyle(fontWeight: FontWeight.bold, fontSize: 15)),
           const SizedBox(height: 12),
           _row(Icons.location_on_outlined, restaurant.address),
           const SizedBox(height: 8),
           _row(Icons.phone_outlined, restaurant.phone),
           const SizedBox(height: 8),
           _row(Icons.email_outlined, restaurant.email),
+          const SizedBox(height: 8),
+          _row(Icons.schedule_outlined, 'Hours unavailable'),
         ],
       ),
     );
@@ -767,8 +695,8 @@ class _AboutTab extends StatelessWidget {
         const SizedBox(width: 8),
         Expanded(
             child: Text(text,
-                style: const TextStyle(
-                    fontSize: 13, color: AppColors.textDark))),
+                style:
+                    const TextStyle(fontSize: 13, color: AppColors.textDark))),
       ],
     );
   }

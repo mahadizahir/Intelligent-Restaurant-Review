@@ -1,14 +1,14 @@
 // ─────────────────────────────────────────────────────────────────────────────
-// APP STATE  –  single source of truth (no Firebase, pure in-memory)
-// Images stored as Uint8List bytes → works on Web + Mobile
+// APP STATE – connected to Flask API + MySQL database
+// Flutter → Flask API → MySQL/phpMyAdmin
 // ─────────────────────────────────────────────────────────────────────────────
+import 'dart:convert';
 import 'dart:typed_data';
+
 import 'package:flutter/material.dart';
 import 'package:http/http.dart' as http;
-import 'dart:convert';
+
 import 'host_helper.dart';
-import 'dart:convert';
-import 'package:http/http.dart' as http;
 
 // ── Models ───────────────────────────────────────────────────────────────────
 
@@ -20,7 +20,7 @@ class AppUser {
   final bool isOwner;
   final String? restaurantId;
   String phone;
-  Uint8List? avatarBytes; // profile photo bytes
+  Uint8List? avatarBytes;
 
   AppUser({
     required this.id,
@@ -41,6 +41,8 @@ class Restaurant {
   String address;
   String phone;
   String email;
+  double averageRating;
+  int totalReviews;
 
   Restaurant({
     required this.id,
@@ -49,6 +51,8 @@ class Restaurant {
     required this.address,
     required this.phone,
     required this.email,
+    this.averageRating = 0.0,
+    this.totalReviews = 0,
   });
 }
 
@@ -59,8 +63,8 @@ class MenuItem {
   String price;
   String description;
   double rating;
-  String? imagePath;
-  Uint8List? imageBytes; // food photo bytes — works on Web + Mobile
+  Uint8List? imageBytes;
+  final String category;
 
   MenuItem({
     required this.id,
@@ -69,8 +73,8 @@ class MenuItem {
     required this.price,
     required this.description,
     this.rating = 0.0,
-    this.imagePath,
     this.imageBytes,
+    this.category = '',
   });
 }
 
@@ -81,6 +85,8 @@ class Review {
   final int stars;
   final String text;
   final String sentiment;
+  final DateTime? createdAt;
+  final String? userId;
 
   Review({
     required this.id,
@@ -89,6 +95,8 @@ class Review {
     required this.stars,
     required this.text,
     required this.sentiment,
+    this.createdAt,
+    this.userId,
   });
 }
 
@@ -96,41 +104,21 @@ class Review {
 
 class AppState extends ChangeNotifier {
   final List<AppUser> _users = [];
-
   final List<Restaurant> _restaurants = [];
-
   final List<MenuItem> _menuItems = [];
+  final List<Review> _reviews = [];
 
-  final List<Review> _reviews = [
-    Review(
-      id: 'rv_seed1',
-      restaurantId: 'r_seed1',
-      customerName: 'Guest',
-      stars: 4,
-      text: 'Fresh fish and great service!',
-      sentiment: 'POSITIVE',
-    ),
-    Review(
-      id: 'rv_seed2',
-      restaurantId: 'r_seed2',
-      customerName: 'Guest',
-      stars: 5,
-      text: 'Amazing ambience and food.',
-      sentiment: 'POSITIVE',
-    ),
-  ];
+  AppState() {
+    loadRestaurants();
+  }
 
-  // ── Session ───────────────────────────────────────────────────────────────
+  static String get _apiBaseUrl => getApiBaseUrl();
+
   AppUser? _currentUser;
   AppUser? get currentUser => _currentUser;
   bool get isLoggedIn => _currentUser != null;
-  void setCurrentUser(AppUser user) {
-  _currentUser = user;
-  notifyListeners();
-}
   bool get isOwner => _currentUser?.isOwner ?? false;
 
-  // ── Getters ───────────────────────────────────────────────────────────────
   List<Restaurant> get restaurants => List.unmodifiable(_restaurants);
 
   List<MenuItem> menuItemsFor(String restaurantId) =>
@@ -142,8 +130,7 @@ class AppState extends ChangeNotifier {
   Restaurant? get ownerRestaurant {
     if (_currentUser == null || !_currentUser!.isOwner) return null;
     try {
-      return _restaurants
-          .firstWhere((r) => r.id == _currentUser!.restaurantId);
+      return _restaurants.firstWhere((r) => r.id == _currentUser!.restaurantId);
     } catch (_) {
       return null;
     }
@@ -151,275 +138,335 @@ class AppState extends ChangeNotifier {
 
   double averageRatingFor(String restaurantId) {
     final reviews = reviewsFor(restaurantId);
-    if (reviews.isEmpty) return 0.0;
-    return reviews.map((r) => r.stars).reduce((a, b) => a + b) /
-        reviews.length;
+    if (reviews.isNotEmpty) {
+      return reviews.map((r) => r.stars).reduce((a, b) => a + b) /
+          reviews.length;
+    }
+    try {
+      return _restaurants.firstWhere((r) => r.id == restaurantId).averageRating;
+    } catch (_) {
+      return 0.0;
+    }
+  }
+
+  // ── Helpers ────────────────────────────────────────────────────────────────
+
+  double _toDouble(dynamic value) {
+    if (value == null) return 0.0;
+    if (value is num) return value.toDouble();
+    return double.tryParse(value.toString()) ?? 0.0;
+  }
+
+  int _toInt(dynamic value) {
+    if (value == null) return 0;
+    if (value is int) return value;
+    if (value is num) return value.toInt();
+    return int.tryParse(value.toString()) ?? 0;
+  }
+
+  String _formatPrice(dynamic value) {
+    final text = value?.toString().trim() ?? '0.00';
+    if (text.toUpperCase().startsWith('RM')) return text;
+    return 'RM $text';
+  }
+
+  String _responseError(http.Response response) {
+    try {
+      final body = jsonDecode(response.body);
+      if (body is Map && body['error'] != null) return body['error'].toString();
+      if (body is Map && body['message'] != null) {
+        return body['message'].toString();
+      }
+    } catch (_) {}
+    return 'Server error: ${response.statusCode}';
+  }
+
+  AppUser _parseUser(Map<String, dynamic> json, String password) {
+    final isOwner = json['isOwner'] == true || json['role'] == 'owner';
+    return AppUser(
+      id: json['id']?.toString() ?? '',
+      name: json['name']?.toString() ?? '',
+      email: json['email']?.toString() ?? '',
+      password: password,
+      isOwner: isOwner,
+      restaurantId: json['restaurantId']?.toString(),
+      phone: json['phone']?.toString() ?? '',
+    );
+  }
+
+  Restaurant _parseRestaurant(Map<String, dynamic> json) {
+    return Restaurant(
+      id: json['id']?.toString() ?? '',
+      ownerId:
+          json['owner_id']?.toString() ?? json['ownerId']?.toString() ?? '',
+      name: json['name']?.toString() ?? '',
+      address: json['address']?.toString() ?? '',
+      phone: json['phone']?.toString() ?? '',
+      email: json['email']?.toString() ?? '',
+      averageRating: _toDouble(json['average_rating'] ?? json['averageRating']),
+      totalReviews: _toInt(json['total_reviews'] ?? json['totalReviews']),
+    );
+  }
+
+  MenuItem _parseMenuItem(Map<String, dynamic> json) {
+    return MenuItem(
+      id: json['id']?.toString() ?? '',
+      restaurantId: json['restaurant_id']?.toString() ??
+          json['restaurantId']?.toString() ??
+          '',
+      name: json['name']?.toString() ?? '',
+      price: _formatPrice(json['price']),
+      description: json['description']?.toString() ?? '',
+      rating: _toDouble(json['rating']),
+      category: json['category']?.toString().trim() ?? '',
+    );
+  }
+
+  Review _parseReview(Map<String, dynamic> json) {
+    return Review(
+      id: json['id']?.toString() ?? '',
+      restaurantId: json['restaurant_id']?.toString() ??
+          json['restaurantId']?.toString() ??
+          '',
+      customerName: json['customer_name']?.toString() ??
+          json['customerName']?.toString() ??
+          'Guest',
+      stars: _toInt(json['rating'] ?? json['stars']),
+      text: json['comment']?.toString() ?? json['text']?.toString() ?? '',
+      sentiment: (json['sentiment']?.toString() ?? '').trim().toUpperCase(),
+      userId: (json['user_id'] ?? json['userId'])?.toString(),
+      createdAt: DateTime.tryParse(json['created_at']?.toString() ?? ''),
+    );
+  }
+
+  // ── Load data from database ────────────────────────────────────────────────
+
+  bool restaurantsLoading = true;
+  bool restaurantLoadFailed = false;
+  Future<void>? _restaurantRequest;
+  bool _disposed = false;
+
+  @override
+  void dispose() {
+    _disposed = true;
+    super.dispose();
+  }
+
+  @override
+  void notifyListeners() {
+    if (!_disposed) super.notifyListeners();
+  }
+
+  Future<void> loadRestaurants() =>
+      _restaurantRequest ??= _fetchRestaurants().whenComplete(() {
+        _restaurantRequest = null;
+      });
+
+  Future<void> _fetchRestaurants() async {
+    restaurantsLoading = true;
+    discoveryMetadataLoading = true;
+    restaurantLoadFailed = false;
+    notifyListeners();
+
+    try {
+      final response = await http
+          .get(Uri.parse('$_apiBaseUrl/restaurants'))
+          .timeout(const Duration(seconds: 12));
+      if (response.statusCode != 200) {
+        throw StateError('Restaurant request failed');
+      }
+      final body = jsonDecode(response.body) as List;
+      final restaurants = body
+          .whereType<Map>()
+          .map((row) => _parseRestaurant(Map<String, dynamic>.from(row)))
+          .toList();
+
+      _restaurants
+        ..clear()
+        ..addAll(restaurants);
+      restaurantsLoading = false;
+      notifyListeners();
+
+      // Limit concurrent requests when filling discovery metadata.
+      for (var offset = 0; offset < restaurants.length; offset += 4) {
+        if (_disposed) break;
+        await Future.wait(restaurants.skip(offset).take(4).map(
+              (restaurant) =>
+                  loadRestaurantDetails(restaurant.id, notify: false),
+            ));
+        notifyListeners();
+      }
+    } catch (_) {
+      restaurantLoadFailed = true;
+    } finally {
+      restaurantsLoading = false;
+      discoveryMetadataLoading = false;
+      notifyListeners();
+    }
+  }
+
+  final _menuErrors = <String>{};
+  final _reviewErrors = <String>{};
+  final _loadingDetails = <String, Future<void>>{};
+  bool discoveryMetadataLoading = true;
+
+  bool menuLoadFailed(String id) => _menuErrors.contains(id);
+  bool reviewsLoadFailed(String id) => _reviewErrors.contains(id);
+  bool detailsLoading(String id) => _loadingDetails.containsKey(id);
+
+  Future<void> loadRestaurantDetails(String restaurantId,
+      {bool notify = true}) {
+    final request = _loadingDetails.putIfAbsent(restaurantId, () async {
+      try {
+        await Future.wait(
+            [_fetchMenu(restaurantId), _fetchReviews(restaurantId)]);
+      } finally {
+        _loadingDetails.remove(restaurantId);
+      }
+    });
+    if (!notify) return request;
+    notifyListeners();
+    return request.whenComplete(notifyListeners);
+  }
+
+  Future<List<dynamic>> _fetchList(String path) async {
+    final response = await http
+        .get(Uri.parse('$_apiBaseUrl/$path'))
+        .timeout(const Duration(seconds: 12));
+    if (response.statusCode != 200) throw StateError('Request failed');
+    return jsonDecode(response.body) as List;
+  }
+
+  Future<void> _fetchMenu(String id) async {
+    try {
+      final body = await _fetchList('restaurants/$id/menu');
+      final photos = {
+        for (final item in menuItemsFor(id)) item.id: item.imageBytes
+      };
+      final items = body.whereType<Map>().map((row) {
+        final item = _parseMenuItem(Map<String, dynamic>.from(row));
+        item.imageBytes = photos[item.id];
+        return item;
+      }).toList();
+      _menuItems.removeWhere((item) => item.restaurantId == id);
+      _menuItems.addAll(items);
+      _menuErrors.remove(id);
+    } catch (_) {
+      _menuErrors.add(id);
+    }
+  }
+
+  Future<void> _fetchReviews(String id) async {
+    try {
+      final body = await _fetchList('restaurants/$id/reviews');
+      final reviews = body
+          .whereType<Map>()
+          .map((row) => _parseReview(Map<String, dynamic>.from(row)))
+          .toList();
+      _reviews.removeWhere((review) => review.restaurantId == id);
+      _reviews.addAll(reviews);
+      final restaurant =
+          _restaurants.where((item) => item.id == id).firstOrNull;
+      if (restaurant != null) {
+        restaurant.totalReviews = reviews.length;
+        restaurant.averageRating = reviews.isEmpty
+            ? 0
+            : reviews.fold<int>(0, (sum, review) => sum + review.stars) /
+                reviews.length;
+      }
+      _reviewErrors.remove(id);
+    } catch (_) {
+      _reviewErrors.add(id);
+    }
   }
 
   // ── Auth ──────────────────────────────────────────────────────────────────
 
-  String? register({
+  Future<String?> register({
     required String name,
     required String email,
     required String password,
     required bool isOwner,
     String address = '',
     String phone = '',
-  }) {
+  }) async {
     final trimEmail = email.trim().toLowerCase();
     if (name.trim().isEmpty) return 'Name cannot be empty.';
     if (trimEmail.isEmpty) return 'Email cannot be empty.';
     if (password.length < 6) return 'Password must be at least 6 characters.';
-    if (_users.any((u) => u.email.toLowerCase() == trimEmail)) {
-      return 'An account with this email already exists.';
-    }
 
-    String? restaurantId;
+    try {
+      final response = await http
+          .post(
+            Uri.parse('$_apiBaseUrl/auth/register'),
+            headers: {'Content-Type': 'application/json'},
+            body: jsonEncode({
+              'name': name.trim(),
+              'email': trimEmail,
+              'password': password,
+              'isOwner': isOwner,
+              'address': address.trim(),
+              'phone': phone.trim(),
+            }),
+          )
+          .timeout(const Duration(seconds: 15));
 
-    if (isOwner) {
-      final rid = 'r_${DateTime.now().millisecondsSinceEpoch}';
-      final uid = 'u_${DateTime.now().millisecondsSinceEpoch}';
-      _restaurants.add(Restaurant(
-        id: rid,
-        ownerId: uid,
-        name: name.trim(),
-        address: address.trim().isNotEmpty
-            ? address.trim()
-            : 'Address not set – update in profile',
-        phone: phone.trim().isNotEmpty ? phone.trim() : '-',
-        email: trimEmail,
-      ));
-      restaurantId = rid;
+      if (response.statusCode != 201) return _responseError(response);
 
-      final user = AppUser(
-        id: uid,
-        name: name.trim(),
-        email: trimEmail,
-        password: password,
-        isOwner: true,
-        restaurantId: restaurantId,
-        phone: phone.trim(),
-      );
-      _users.add(user);
-      _currentUser = user;
+      final body = jsonDecode(response.body);
+      final userJson = Map<String, dynamic>.from(body['user']);
+      _currentUser = _parseUser(userJson, password);
+      _users.removeWhere((u) => u.id == _currentUser!.id);
+      _users.add(_currentUser!);
+
+      await loadRestaurants();
       notifyListeners();
       return null;
+    } catch (e) {
+      return 'Cannot connect to server. Make sure Flask API is running.';
     }
-
-    final uid = 'u_${DateTime.now().millisecondsSinceEpoch}';
-    final user = AppUser(
-      id: uid,
-      name: name.trim(),
-      email: trimEmail,
-      password: password,
-      isOwner: false,
-      phone: phone.trim(),
-    );
-    _users.add(user);
-    _currentUser = user;
-    notifyListeners();
-    return null;
   }
 
-  String? login({
+  Future<String?> login({
     required String email,
     required String password,
     required bool isOwner,
-  }) {
+  }) async {
     final trimEmail = email.trim().toLowerCase();
+    if (trimEmail.isEmpty) return 'Email cannot be empty.';
+    if (password.isEmpty) return 'Password cannot be empty.';
+
     try {
-      final user = _users.firstWhere(
-        (u) =>
-            u.email.toLowerCase() == trimEmail &&
-            u.password == password &&
-            u.isOwner == isOwner,
-      );
-      _currentUser = user;
+      final response = await http
+          .post(
+            Uri.parse('$_apiBaseUrl/auth/login'),
+            headers: {'Content-Type': 'application/json'},
+            body: jsonEncode({
+              'email': trimEmail,
+              'password': password,
+              'isOwner': isOwner,
+            }),
+          )
+          .timeout(const Duration(seconds: 15));
+
+      if (response.statusCode != 200) return _responseError(response);
+
+      final body = jsonDecode(response.body);
+      final userJson = Map<String, dynamic>.from(body['user']);
+      _currentUser = _parseUser(userJson, password);
+      _users.removeWhere((u) => u.id == _currentUser!.id);
+      _users.add(_currentUser!);
+
+      await loadRestaurants();
+      if (_currentUser!.restaurantId != null) {
+        await loadRestaurantDetails(_currentUser!.restaurantId!);
+      }
       notifyListeners();
       return null;
-    } catch (_) {
-      return 'Invalid email, password, or account type.';
+    } catch (e) {
+      return 'Cannot connect to server. Make sure Flask API is running.';
     }
   }
-
-Future<void> loadRestaurants() async {
-
-  print("LOAD RESTAURANTS STARTED");
-
-  try {
-    final response = await http.get(
-      Uri.parse('http://localhost:5000/restaurants'),
-    );
-
-    print("STATUS CODE = ${response.statusCode}");
-    print("BODY = ${response.body}");
-
-    if (response.statusCode == 200) {
-
-      final List<dynamic> data = jsonDecode(response.body);
-
-      print("RESTAURANTS FOUND = ${data.length}");
-
-      _restaurants.clear();
-
-      for (var item in data) {
-        _restaurants.add(
-          Restaurant(
-            id: item['restaurant_id'].toString(),
-            ownerId: item['owner_id'].toString(),
-            name: item['name'],
-            address: item['address'],
-            phone: '',
-            email: '',
-          ),
-        );
-      }
-
-      print("TOTAL AFTER LOAD = ${_restaurants.length}");
-
-      notifyListeners();
-    }
-
-  } catch (e) {
-    print("LOAD RESTAURANTS ERROR = $e");
-  }
-}
-
-Future<void> loadMenuItems() async {
-  try {
-    final response = await http.get(
-      Uri.parse('http://127.0.0.1:5000/menu_items'),
-    );
-
-    print("MENU STATUS = ${response.statusCode}");
-    print("MENU BODY = ${response.body}");
-
-    if (response.statusCode == 200) {
-      final List<dynamic> data = jsonDecode(response.body);
-
-      _menuItems.clear();
-
-      for (var item in data) {
-
-        print(
-          "MENU ${item['menu_id']} IMAGE = ${item['image_path']}"
-        );
-        
-        _menuItems.add(
-          MenuItem(
-            id: item['menu_id'].toString(),
-            restaurantId: item['restaurant_id'].toString(),
-            name: item['item_name'],
-            price: 'RM ${item['price']}',
-            description: item['category'],
-            rating: 0,
-            imagePath: item['image_path'],
-          ),
-        );
-      }
-
-      print("TOTAL MENU ITEMS = ${_menuItems.length}");
-
-      notifyListeners();
-    }
-  } catch (e) {
-    print("MENU LOAD ERROR = $e");
-  }
-}
-
-Future<List<Review>> loadReviews(String restaurantId) async {
-  try {
-    final response = await http.get(
-      Uri.parse(
-        'http://127.0.0.1:5000/reviews/$restaurantId',
-      ),
-    );
-
-    if (response.statusCode == 200) {
-      print("Reviews API Response:");
-      print(response.body);
-      
-      final List<dynamic> data = jsonDecode(response.body);
-
-      return data.map((item) {
-        return Review(
-          id: item['review_id'].toString(),
-          restaurantId: restaurantId,
-          customerName: item['customer_name'],
-          stars: item['rating'],
-          text: item['comment'],
-          sentiment:
-            (item['sentiment'] ?? 'neutral')
-                .toString()
-                .toUpperCase(),
-        );
-      }).toList();
-    }
-  } catch (e) {
-    print('Review Load Error: $e');
-  }
-
-  return [];
-}
-
-Future<double> loadAverageRating(String restaurantId) async {
-  try {
-    print(
-  'http://127.0.0.1:5000/restaurant_rating/$restaurantId'
-);
-
-    final response = await http.get(
-      Uri.parse(
-        'http://127.0.0.1:5000/restaurant_rating/$restaurantId',
-      ),
-    );
-
-print(response.body);
-
-    if (response.statusCode == 200) {
-      final data = jsonDecode(response.body);
-
-      return (data['average_rating'] ?? 0).toDouble();
-    }
-  } catch (e) {
-    print('Average Rating Error: $e');
-  }
-
-  return 0;
-}
-
-Future<Map<String, double>> loadRestaurantMetrics(
-  String restaurantId,
-) async {
-  try {
-    final response = await http.get(
-      Uri.parse(
-        'http://127.0.0.1:5000/restaurant_metrics/$restaurantId',
-      ),
-    );
-
-    if (response.statusCode == 200) {
-
-      final data = jsonDecode(response.body);
-
-      return {
-        'food': (data['food'] ?? 0).toDouble(),
-        'service': (data['service'] ?? 0).toDouble(),
-        'price': (data['price'] ?? 0).toDouble(),
-        'cleanliness': (data['cleanliness'] ?? 0).toDouble(),
-      };
-    }
-  } catch (e) {
-    print("METRICS ERROR = $e");
-  }
-
-  return {
-    'food': 0,
-    'service': 0,
-    'price': 0,
-    'cleanliness': 0,
-  };
-}
 
   void logout() {
     _currentUser = null;
@@ -438,10 +485,9 @@ Future<Map<String, double>> loadRestaurantMetrics(
     _currentUser!.phone = phone.trim();
     if (avatarBytes != null) _currentUser!.avatarBytes = avatarBytes;
 
-    // If owner, also update restaurant name
     if (_currentUser!.isOwner) {
-      final idx = _restaurants
-          .indexWhere((r) => r.id == _currentUser!.restaurantId);
+      final idx =
+          _restaurants.indexWhere((r) => r.id == _currentUser!.restaurantId);
       if (idx != -1) _restaurants[idx].name = name.trim();
     }
     notifyListeners();
@@ -449,15 +495,34 @@ Future<Map<String, double>> loadRestaurantMetrics(
 
   // ── Menu ──────────────────────────────────────────────────────────────────
 
-  void addMenuItem({
+  Future<void> addMenuItem({
     required String restaurantId,
     required String name,
     required String price,
     required String description,
     Uint8List? imageBytes,
-  }) {
+  }) async {
+    String id = 'm_${DateTime.now().millisecondsSinceEpoch}';
+
+    try {
+      final response = await http.post(
+        Uri.parse('$_apiBaseUrl/menu-items'),
+        headers: {'Content-Type': 'application/json'},
+        body: jsonEncode({
+          'restaurantId': restaurantId,
+          'name': name.trim(),
+          'price': price.trim(),
+          'description': description.trim(),
+        }),
+      );
+      if (response.statusCode == 201) {
+        final body = jsonDecode(response.body);
+        id = body['id']?.toString() ?? id;
+      }
+    } catch (_) {}
+
     _menuItems.add(MenuItem(
-      id: 'm_${DateTime.now().millisecondsSinceEpoch}',
+      id: id,
       restaurantId: restaurantId,
       name: name.trim(),
       price: price.trim(),
@@ -476,14 +541,9 @@ Future<Map<String, double>> loadRestaurantMetrics(
     Uint8List? imageBytes,
     bool clearImage = false,
   }) {
-
-    print("EDIT MENU ITEM CALLED");
-
     final idx = _menuItems.indexWhere((m) => m.id == menuItemId);
     if (idx == -1) return;
     final old = _menuItems[idx];
-        print("OLD IMAGE = ${old.imagePath}");
-    print("NEW IMAGE BYTES = ${imageBytes != null}");
     _menuItems[idx] = MenuItem(
       id: old.id,
       restaurantId: old.restaurantId,
@@ -491,9 +551,7 @@ Future<Map<String, double>> loadRestaurantMetrics(
       price: price.trim(),
       description: description.trim(),
       rating: old.rating,
-      
-      imagePath: old.imagePath,
-
+      category: old.category,
       imageBytes: clearImage ? null : (imageBytes ?? old.imageBytes),
     );
     notifyListeners();
@@ -506,53 +564,47 @@ Future<Map<String, double>> loadRestaurantMetrics(
 
   // ── Reviews ───────────────────────────────────────────────────────────────
 
-  static String get _sentimentApiUrl => getSentimentApiUrl();
-
-  String _fallbackSentiment() {
-    // We want to use the trained ML model for sentiment, not hardcoded keywords.
-    // If the model server is unreachable, return a neutral placeholder.
-    return 'NEUTRAL';
-  }
-
-  Future<String> _predictSentimentWithModel(String text) async {
-    final uri = Uri.parse(_sentimentApiUrl);
-    final response = await http.post(
-      uri,
-      headers: {'Content-Type': 'application/json'},
-      body: jsonEncode({'reviews': [text]}),
-    );
-
-    if (response.statusCode != 200) {
-      throw Exception('Sentiment API error: ${response.statusCode}');
-    }
-
-    final body = jsonDecode(response.body);
-    if (body is List && body.isNotEmpty && body[0]['sentiment'] != null) {
-      return body[0]['sentiment'] as String;
-    }
-    throw Exception('Invalid sentiment API response');
-  }
-
   Future<void> addReview({
     required String restaurantId,
     required int stars,
     required String text,
   }) async {
-    String sentiment;
-    try {
-      sentiment = await _predictSentimentWithModel(text);
-    } catch (_) {
-      sentiment = _fallbackSentiment();
+    final author = _currentUser;
+    final response = await http.post(
+      Uri.parse('$_apiBaseUrl/reviews'),
+      headers: {'Content-Type': 'application/json'},
+      body: jsonEncode({
+        'restaurantId': restaurantId,
+        'userId': author?.id,
+        'customerName': author?.name ?? 'Guest',
+        'stars': stars,
+        'text': text.trim(),
+      }),
+    );
+
+    if (response.statusCode != 201) {
+      throw Exception(_responseError(response));
     }
 
-    _reviews.add(Review(
-      id: 'rv_${DateTime.now().millisecondsSinceEpoch}',
-      restaurantId: restaurantId,
-      customerName: _currentUser?.name ?? 'Guest',
-      stars: stars,
-      text: text.trim(),
-      sentiment: sentiment,
-    ));
+    await _loadingDetails[restaurantId];
+    final body = jsonDecode(response.body);
+    final reviewJson = Map<String, dynamic>.from(body['review']);
+    final review = _parseReview({...reviewJson, 'userId': author?.id});
+
+    _reviews.removeWhere((r) => r.id == review.id);
+    _reviews.insert(0, review);
+
+    final index = _restaurants.indexWhere((r) => r.id == restaurantId);
+    if (index != -1) {
+      final restaurant = _restaurants[index];
+      final reviews = reviewsFor(restaurantId);
+      if (!_reviewErrors.contains(restaurantId) &&
+          reviews.length >= restaurant.totalReviews) {
+        restaurant.totalReviews = reviews.length;
+        restaurant.averageRating = averageRatingFor(restaurantId);
+      }
+    }
     notifyListeners();
+    await loadRestaurantDetails(restaurantId);
   }
 }

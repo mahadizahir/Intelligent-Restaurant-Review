@@ -2,45 +2,30 @@ import 'package:flutter/material.dart';
 import '../theme/app_colors.dart';
 
 class AppLogoHeader extends StatelessWidget {
-  const AppLogoHeader({super.key});
+  const AppLogoHeader({super.key, required this.title});
+  final String title;
 
   @override
-  Widget build(BuildContext context) {
-    return Column(
-      children: [
-        Container(
-          width: 72,
-          height: 72,
-          decoration: const BoxDecoration(
-            color: AppColors.primary,
-            shape: BoxShape.circle,
-          ),
-          child: const Icon(
-            Icons.restaurant,
-            color: AppColors.white,
-            size: 36,
-          ),
+  Widget build(BuildContext context) => Container(
+        width: double.infinity,
+        padding: const EdgeInsets.all(22),
+        decoration: BoxDecoration(
+            color: AppColors.primary, borderRadius: BorderRadius.circular(24)),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            const Icon(Icons.restaurant_rounded,
+                color: AppColors.accent, size: 30),
+            const SizedBox(height: 12),
+            const Text('Restaurant Review',
+                style: TextStyle(color: AppColors.white)),
+            const SizedBox(height: 6),
+            Text(title,
+                style: Theme.of(context)
+                    .textTheme
+                    .headlineLarge
+                    ?.copyWith(color: AppColors.white)),
+          ],
         ),
-        const SizedBox(height: 16),
-        const Text(
-          'Intelligent Restaurant Review System',
-          textAlign: TextAlign.center,
-          style: TextStyle(
-            fontSize: 17,
-            fontWeight: FontWeight.bold,
-            color: AppColors.textDark,
-          ),
-        ),
-        const SizedBox(height: 6),
-        const Text(
-          'Sign in to explore restaurants or manage your business',
-          textAlign: TextAlign.center,
-          style: TextStyle(
-            fontSize: 13,
-            color: AppColors.grey,
-          ),
-        ),
-      ],
-    );
-  }
+      );
 }
