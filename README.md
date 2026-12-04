@@ -1,32 +1,111 @@
-# restaurant_review
+# Intelligent Restaurant Review
 
-A new Flutter project.
+Aspect-based sentiment analysis for restaurant reviews — a Flutter app for customers and
+restaurant owners, backed by a Flask service that scores reviews per aspect (food, service,
+price, cleanliness) and generates AI summaries.
 
-## Getting Started
+Built as a final-year capstone project.
 
-This project is a starting point for a Flutter application.
+## The idea
 
-A few resources to get you started if this is your first Flutter project:
+A single "positive / negative" score hides what a reviewer actually said. This system
+scores each aspect separately, so a mixed review like *"makanan sedap tapi service lambat"*
+returns `food = positive, service = negative` instead of averaging the two into noise.
 
-- [Lab: Write your first Flutter app](https://docs.flutter.dev/get-started/codelab)
-- [Cookbook: Useful Flutter samples](https://docs.flutter.dev/cookbook)
+## How it works
 
-For help getting started with Flutter development, view the
-[online documentation](https://docs.flutter.dev/), which offers tutorials,
-samples, guidance on mobile development, and a full API reference.
+```
+reviews dataset (~30k rows)
+   │  clean_dataset.py — cleaning, normalisation, labelling
+   ▼
+cleaned_reviews_labeled.csv (~6k labelled rows)
+   │  train_model.py — TF-IDF + Logistic Regression → joblib
+   ▼
+sentiment_model.pkl + vectorizer.pkl
+   │  flask_api.py — /predict + /groq/summary
+   ▼
+Flutter app ──▶ MySQL (my_restaurant_clean)
+```
 
-## Run the Flutter redesign
+- **`clean_dataset.py`** — cleans the raw export, drops unusable rows (including neutral
+  labels), writes the labelled training set.
+- **`train_model.py`** — TF-IDF vectoriser + Logistic Regression, train/test split,
+  `classification_report`, joblib export.
+- **`aspect_analyzer.py`** — clause-level aspect extraction: each clause is scanned for
+  aspect keywords, and only the detected aspect gets scored (aspect vocab lives in
+  `_ASPECT_KEYWORDS`).
+- **`flask_api.py`** — loads the model once at startup and serves prediction plus
+  LLM-generated review summaries.
+- **Flutter app** — customer browse/review flow and an owner dashboard, with MySQL for
+  accounts, restaurants, menus and reviews.
 
-This branch uses the database-connected Flask API in
-`Intelligent-Restaurant-Review-ai-working-version/flask_api_db_connected.py`.
-Install its dependencies with
-`python -m pip install flask python-dotenv mysql-connector-python joblib scikit-learn groq`.
-The API expects an existing MySQL restaurant review database. Review the local
-`DB_CONFIG` settings before starting it. For AI summaries and recommendations,
-set `GROQ_API_KEY` in your environment or in a local `groq.env` beside the script.
+## API
 
-From the repository root, start Flask with
-`python Intelligent-Restaurant-Review-ai-working-version/flask_api_db_connected.py`,
-then run `flutter pub get` and `flutter run`. The Android emulator defaults to
-`http://10.0.2.2:5000`; desktop and web default to `http://127.0.0.1:5000`.
-Use `--dart-define=RESTAURANT_API_BASE_URL=https://your-api.example` for a hosted API.
+| Method | Endpoint | Purpose |
+|---|---|---|
+| GET | `/` | Health check |
+| POST | `/predict` | Aspect-based sentiment for a review |
+| GET | `/test_db` | Database connectivity check |
+| POST | `/login` | Account login |
+| GET | `/restaurants` | Restaurant list |
+| GET | `/menu_items` | Menu items for a restaurant |
+| GET | `/reviews/<restaurant_id>` | Reviews for a restaurant |
+| POST | `/add_review` | Submit a review (scored on write) |
+| GET | `/restaurant_rating/<restaurant_id>` | Aggregated aspect ratings |
+| GET | `/uploads/<filename>` | Served menu images |
+| POST | `/groq/summary` | LLM summary of a restaurant's reviews |
+
+## Data
+
+| File | Rows | What it is |
+|---|---|---|
+| `IRR-with-sentiment-score.csv` | ~30k | Raw review export with sentiment scores |
+| `cleaned_reviews_labeled.csv` | ~6k | Cleaned, labelled training set |
+| `restaurantdatasetenglish.csv` | — | English dataset used for training/testing |
+
+## Running it
+
+**Model + API**
+
+```bash
+pip install -r requirements.txt
+python train_model.py          # regenerates the .pkl artifacts
+
+# create groq.env with GROQ_API_KEY=...   (git-ignored)
+python flask_api.py            # http://127.0.0.1:5000
+```
+
+**Flutter app**
+
+```bash
+flutter pub get
+flutter run
+```
+
+**Database** — MySQL schema `my_restaurant_clean`; connection details in `lib/db_connect.py`.
+Import the SQL dump before starting the app.
+
+## Structure
+
+```
+lib/                     Flutter app
+  screens/auth/          login, register
+  screens/customer/      restaurant browse + detail
+  screens/owner/         owner dashboard
+  widgets/               review analytics, sentiment word cloud, role toggle
+  data/                  app state, aspect analysis helpers, DB bridge
+flask_api.py             prediction, CRUD and summary endpoints
+aspect_analyzer.py       clause-level aspect sentiment
+train_model.py           model training
+clean_dataset.py         dataset cleaning and labelling
+```
+
+## Stack
+
+Python · Flask · scikit-learn (TF-IDF, Logistic Regression) · joblib · Groq API ·
+Flutter/Dart · MySQL
+
+## Notes
+
+- `groq.env` is git-ignored; create your own with a Groq API key.
+- Uploaded menu images live in `uploads/` at runtime.
